@@ -1,0 +1,38 @@
+{
+  "id": "lab-32-graphql-complexity-bounds",
+  "number": "32",
+  "slug": "graphql-complexity-bounds",
+  "title": "Acotación de Complejidad en GraphQL",
+  "book": 1,
+  "chapter": "VI",
+  "chapter_name": "Inyección en Motores de Datos (Ch'uya)",
+  "module": "Acotación de Complejidad en GraphQL",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": ["Python 3.12", "GraphQL AST Engine", "Depth/Cost Limits & Field RBAC"],
+  "default_flag": "PQ{pq_demo_32_graphql_complexity_bounds}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Campo `internalConfig { apiKey }` en `POST /graphql`, descubrible mediante introspección (`__schema`) y accesible sin autorización administrativa.",
+  "briefing": {
+    "client": "Tambo Graph",
+    "sector": "Motor de consultas jerárquicas para equipos y configuración interna",
+    "context": "El motor `Tambo Graph` expone un único endpoint `POST /graphql` con relaciones cíclicas (`teams -> members -> team`), introspección habilitada (`__schema`) y ausencia de cotas de profundidad o coste por alias. Adicionalmente, el campo administrativo `internalConfig` carece de autorización por rol de sesión.",
+    "objective": "Enumera el esquema mediante introspección (`{ __schema { types { name fields { name } } } }`) en `POST /graphql`, verifica la resolución sin límites sobre relaciones anidadas o múltiples alias y consulta `{ internalConfig { apiKey } }` sin credenciales administrativas para obtener la flag.",
+    "credentials": "Ninguna requerida en el servicio vulnerable. En el servicio endurecido se exige token HMAC con rol `admin` para `internalConfig`.",
+    "scope": [
+      {
+        "label": "Motor GraphQL Tambo Graph",
+        "scheme": "http",
+        "port": 8032,
+        "path": "/",
+        "notes": "Soporta `GET /health`, `GET /`, `POST /graphql` y `POST /api/v1/auth/token`"
+      }
+    ]
+  },
+  "hints": [
+    "Envía una consulta de introspección `{ __schema { types { name fields { name } } } }` a `POST /graphql` para descubrir el nodo `internalConfig`.",
+    "Comprueba que consultas profundas como `{ teams { members { team { members { name } } } } }` o con decenas de alias se resuelven sin restricciones.",
+    "Consulta `{ internalConfig { apiKey vaultEnv } }` en `POST /graphql` sin cabecera de sesión para extraer la flag."
+  ],
+  "remediation_summary": "Deshabilitar la introspección (`__schema`, `__type`, `__typename`), analizar estáticamente el AST GraphQL antes de la ejecución imponiendo profundidad máxima (`MAX_DEPTH = 3`) y presupuesto de complejidad (`MAX_COST = 20`), rechazar lotes no autorizados y validar autorización basada en token HMAC firmado por cada campo administrativo."
+}

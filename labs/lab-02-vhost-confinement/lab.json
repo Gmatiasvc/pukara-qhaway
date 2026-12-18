@@ -1,0 +1,38 @@
+{
+  "id": "lab-02-vhost-confinement",
+  "number": "02",
+  "slug": "vhost-confinement",
+  "title": "Confinamiento de Anfitriones Virtuales y Plano Admin",
+  "book": 1,
+  "chapter": "I",
+  "chapter_name": "Superficie de Exposición (Mask'ay)",
+  "module": "Confinamiento de Anfitriones Virtuales",
+  "difficulty": "Básico",
+  "estimated_minutes": 25,
+  "stack": ["Nginx 1.27", "Python 3.12 / Flask", "Virtual Hosts"],
+  "default_flag": "PQ{pq_demo_02_leaked_env_and_admin_plane}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Endpoint administrativo acoplado (`/admin/diagnostics`) protegido solo por token filtrado en artefactos residuales.",
+  "briefing": {
+    "client": "Kuntur Logistics Corp.",
+    "sector": "Trazabilidad logística y aduanas",
+    "context": "Durante la migración del portal de seguimiento de envíos, el equipo desplegó la aplicación directamente desde el repositorio de trabajo sobre un proxy Nginx sin reglas de rechazo por defecto ni limpieza de artefactos.",
+    "objective": "Enumera archivos residuales o metadatos expuestos en la raíz web, recupera el token de diagnóstico administrativo y consulta la ruta acoplada del plano de control en Flask para obtener la flag.",
+    "credentials": "Ninguna (caja negra externa). El vhost de producción es `portal.pukara.local`, aunque el servidor carece de `default_server`.",
+    "scope": [
+      {
+        "label": "Portal Kuntur Logistics (Nginx + Flask)",
+        "scheme": "http",
+        "port": 8002,
+        "path": "/",
+        "notes": "Soporta `Host: portal.pukara.local` o acceso directo sin cabecera `Host` personalizada"
+      }
+    ]
+  },
+  "hints": [
+    "Verifica si el proxy filtra archivos de respaldo o directorios ocultos de control de versiones: prueba rutas como `/.env.bak` y `/.git/HEAD` en `http://<IP>:8002`.",
+    "El archivo `/.env.bak` contiene la ruta exacta del plano administrativo acoplado (`ADMIN_DIAGNOSTICS_PATH`) y el secreto esperado en la cabecera `X-Diagnostics-Token`.",
+    "Envía una petición GET con `curl -H \"X-Diagnostics-Token: <token>\" http://<IP>:8002/admin/diagnostics` para extraer la flag."
+  ],
+  "remediation_summary": "Declarar `server { listen 80 default_server; server_name _; return 444; }`, publicar exclusivamente `dist/` sin archivos `.git` ni `.env*`, bloquear `location ~ /\\.` y `\\.(bak|env|old|swp|sql)$`, y separar la factoría Flask `create_app(role=\"public\")` omitiendo `/admin/*` en el plano público."
+}

@@ -1,0 +1,38 @@
+{
+  "id": "lab-04-api-projection",
+  "number": "04",
+  "slug": "api-projection",
+  "title": "Proyección Mínima en Contratos de API y OpenAPI",
+  "book": 1,
+  "chapter": "I",
+  "chapter_name": "Superficie de Exposición (Mask'ay)",
+  "module": "Proyección Mínima en Contratos de API",
+  "difficulty": "Básico",
+  "estimated_minutes": 20,
+  "stack": ["Python 3.12", "SQLite 3", "REST / OpenAPI"],
+  "default_flag": "PQ{pq_demo_04_excessive_data_exposure_orm}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Columna interna `internal_notes` serializada sin proyección DTO en el endpoint de perfil.",
+  "briefing": {
+    "client": "Chasqui Identity API",
+    "sector": "Directorio corporativo y perfiles internos",
+    "context": "La interfaz web del directorio solo muestra nombre visible y usuario, pero el backend expone la especificación OpenAPI en producción y serializa directamente las columnas completas de la tabla SQLite `users`.",
+    "objective": "Descubre las rutas de API publicadas en la documentación autogenerada, consulta perfiles de usuarios mediante la API REST y detecta atributos internos filtrados (`password_hash`, `mfa_secret`, `internal_notes`) hasta hallar la flag.",
+    "credentials": "Ninguna (acceso de solo lectura al directorio de perfiles).",
+    "scope": [
+      {
+        "label": "API REST de Perfiles Chasqui",
+        "scheme": "http",
+        "port": 8004,
+        "path": "/docs",
+        "notes": "Documentación interactiva / esquema OpenAPI y rutas de usuario"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta `/openapi.json` o `/docs` en `http://<IP>:8004` para enumerar todas las rutas y parámetros del servicio.",
+    "Prueba consultar usuarios secuenciales en `/api/v1/users/1` y `/api/v1/users/2` para observar qué campos devuelve el JSON.",
+    "El campo `internal_notes` del usuario administrativo (`id=1` o `2`) contiene la nota operativa con la flag."
+  ],
+  "remediation_summary": "Deshabilitar `/openapi.json` y `/docs` en perfiles de producción (`404`), proyectar únicamente las columnas públicas en SQL (`SELECT id, username, display_name`) y validar la salida contra un DTO estricto que rechace atributos adicionales."
+}

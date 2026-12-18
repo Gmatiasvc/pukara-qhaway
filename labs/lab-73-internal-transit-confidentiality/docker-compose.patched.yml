@@ -1,0 +1,19 @@
+services:
+  app:
+    build:
+      context: ./src
+    container_name: pq-lab-73-app
+    environment:
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_73_internal_transit_confidentiality}}
+    volumes:
+      - ./patch/app.py:/app/app.py:ro
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8073:8000"
+    networks:
+      - pq-net-73
+    restart: unless-stopped
+
+networks:
+  pq-net-73:
+    name: pq-net-73
+    driver: bridge

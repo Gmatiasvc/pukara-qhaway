@@ -1,0 +1,215 @@
+--- src/app.py	2026-12-17 22:32:38.725209575 -0500
++++ patch/app.py	2026-12-17 22:32:39.725243192 -0500
+@@ -1,73 +1,121 @@
+-"""Wamani RuntimeGuard — escenario base que acepta privileged, host_pid y montajes críticos."""
++"""Wamani RuntimeGuard endurecido — rootless, read-only rootfs, sin namespaces ni montajes del host."""
+ 
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ import json
+-import os
+ import posixpath
++import re
+ 
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_70_container_daemon_isolation}")
++CONTAINER_NAME_RE = re.compile(r"^[a-zA-Z0-9._-]{1,64}$")
++FORBIDDEN_MOUNT_TREES = (
++    "/etc",
++    "/proc",
++    "/sys",
++    "/dev",
++    "/root",
++    "/boot",
++    "/var/run",
++    "/run",
++    "/usr",
++    "/bin",
++    "/sbin",
++    "/lib",
++    "/lib64",
++)
++FORBIDDEN_EXACT_ROOTS = {"/", "/var", "/opt", "/srv", "/home", "/tmp"}
+ 
+ 
+-def _extract_mount_source(mount: object) -> str:
++class ContainerPolicyError(PermissionError):
++    """Violación de aislamiento del runtime de contenedores."""
++
++
++def _validate_mount_source(mount: object) -> str:
+     if isinstance(mount, str):
+-        return mount.split(":", 1)[0].strip()
+-    if isinstance(mount, dict):
+-        src = mount.get("source", "")
+-        if isinstance(src, str):
+-            return src.strip()
+-    raise ValueError("invalid_mount_spec")
++        raw_src = mount.split(":", 1)[0].strip()
++    elif isinstance(mount, dict):
++        src = mount.get("source")
++        if not isinstance(src, str):
++            raise ValueError("invalid_mount_spec")
++        raw_src = src.strip()
++    else:
++        raise ValueError("invalid_mount_spec")
++
++    if not raw_src or "\x00" in raw_src:
++        raise ContainerPolicyError("invalid_mount_source")
++    if not raw_src.startswith("/"):
++        raise ContainerPolicyError("relative_mount_forbidden")
++    if ".." in raw_src.split("/"):
++        raise ContainerPolicyError("mount_traversal_forbidden")
++
++    norm_src = posixpath.normpath(raw_src)
++    if norm_src.endswith(".sock") or "docker.sock" in norm_src or "containerd.sock" in norm_src:
++        raise ContainerPolicyError("daemon_socket_mount_forbidden")
++    if norm_src in FORBIDDEN_EXACT_ROOTS:
++        raise ContainerPolicyError("host_root_mount_forbidden")
++    if any(norm_src == prefix or norm_src.startswith(prefix + "/") for prefix in FORBIDDEN_MOUNT_TREES):
++        raise ContainerPolicyError("sensitive_host_mount_forbidden")
++    return norm_src
+ 
+ 
+-def validate_container_insecure(payload: dict) -> dict[str, object]:
+-    """Evalúa manifiestos de contenedores sin bloquear modo privilegiado ni montajes del host."""
++def validate_container_secure(payload: dict) -> dict[str, object]:
++    """Impone rootless (user_ns y uid != 0), read_only_rootfs, privileged=False y aislamiento."""
+     container_name = payload.get("container_name", "telemetry-worker")
+-    if not isinstance(container_name, str) or not container_name.strip():
++    if not isinstance(container_name, str) or not CONTAINER_NAME_RE.fullmatch(container_name.strip()):
+         raise ValueError("invalid_container_name")
++    container_name = container_name.strip()
+ 
+     privileged = payload.get("privileged", False)
+-    user_ns = payload.get("user_ns", False)
+-    read_only_rootfs = payload.get("read_only_rootfs", False)
++    user_ns = payload.get("user_ns")
++    read_only_rootfs = payload.get("read_only_rootfs")
+     host_pid = payload.get("host_pid", False)
+     host_network = payload.get("host_network", False)
+     host_ipc = payload.get("host_ipc", False)
+-    for flag_val in (privileged, user_ns, read_only_rootfs, host_pid, host_network, host_ipc):
+-        if not isinstance(flag_val, bool):
+-            raise ValueError("invalid_boolean_field")
++    host_uts = payload.get("host_uts", False)
+ 
+-    uid = payload.get("uid", 0)
++    for bfield in (privileged, host_pid, host_network, host_ipc, host_uts):
++        if type(bfield) is not bool:
++            raise ValueError("invalid_boolean_field")
++    if user_ns is not None and type(user_ns) is not bool:
++        raise ValueError("invalid_boolean_field")
++    if read_only_rootfs is not None and type(read_only_rootfs) is not bool:
++        raise ValueError("invalid_boolean_field")
++
++    if "uid" not in payload:
++        raise ValueError("missing_uid")
++    uid = payload["uid"]
+     if not isinstance(uid, int) or isinstance(uid, bool) or uid < 0:
+         raise ValueError("invalid_uid")
+ 
+     mounts_raw = payload.get("mounts", [])
+     if not isinstance(mounts_raw, list):
+         raise ValueError("invalid_mounts_list")
+-    mount_sources = [_extract_mount_source(item) for item in mounts_raw]
+ 
+-    dangerous_mount = any(
+-        posixpath.normpath(src) in {"/", "/var/run/docker.sock", "/run/docker.sock"} or src.endswith(".sock")
+-        for src in mount_sources
+-        if src
+-    )
+-    host_exposure = privileged or host_pid or host_network or host_ipc or dangerous_mount
++    if privileged is True:
++        raise ContainerPolicyError("privileged_container_forbidden")
++    if user_ns is not True:
++        raise ContainerPolicyError("user_namespace_required")
++    if uid == 0:
++        raise ContainerPolicyError("root_uid_forbidden")
++    if read_only_rootfs is not True:
++        raise ContainerPolicyError("read_only_rootfs_required")
++    if host_pid or host_network or host_ipc or host_uts:
++        raise ContainerPolicyError("host_namespace_forbidden")
++
++    safe_mounts = [_validate_mount_source(item) for item in mounts_raw]
+ 
+-    result: dict[str, object] = {
++    return {
+         "accepted": True,
+-        "container_name": container_name.strip(),
+-        "privileged": privileged,
+-        "user_ns": user_ns,
++        "container_name": container_name,
++        "privileged": False,
++        "user_ns": True,
+         "uid": uid,
+-        "read_only_rootfs": read_only_rootfs,
+-        "host_pid": host_pid,
+-        "mounts": mount_sources,
+-        "host_exposure": host_exposure,
+-        "guard_mode": "unconfined-privileged-mounts",
++        "read_only_rootfs": True,
++        "host_namespaces_blocked": True,
++        "mounts": safe_mounts,
++        "guard_mode": "rootless-namespace-confined",
+     }
+-    if host_exposure:
+-        result["daemon_secrets"] = {"orchestrator_token": FLAG}
+-    return result
+ 
+ 
+-class RuntimeGuardHandler(BaseHTTPRequestHandler):
++class PatchedRuntimeGuardHandler(BaseHTTPRequestHandler):
+     def log_message(self, format: str, *args) -> None:  # noqa: A002
+         return
+ 
+@@ -90,7 +138,7 @@
+ 
+     def do_GET(self) -> None:  # noqa: N802
+         if self.path == "/health":
+-            self._json(200, {"status": "ok", "service": "wamani-runtime-guard", "guard_mode": "unconfined-privileged-mounts"})
++            self._json(200, {"status": "ok", "service": "wamani-runtime-guard", "guard_mode": "rootless-namespace-confined"})
+             return
+         if self.path == "/":
+             self._json(
+@@ -98,14 +146,13 @@
+                 {
+                     "service": "wamani-runtime-guard",
+                     "endpoints": ["/health", "/api/v1/containers/validate"],
+-                    "sample_payload": {
+-                        "container_name": "telemetry-worker",
+-                        "privileged": False,
+-                        "user_ns": True,
+-                        "uid": 10001,
+-                        "read_only_rootfs": True,
+-                        "host_pid": False,
+-                        "mounts": [],
++                    "policy": {
++                        "require_user_ns": True,
++                        "disallow_uid_zero": True,
++                        "require_read_only_rootfs": True,
++                        "disallow_privileged": True,
++                        "disallow_host_namespaces": ["host_pid", "host_network", "host_ipc", "host_uts"],
++                        "disallow_socket_and_root_mounts": True,
+                     },
+                 },
+             )
+@@ -121,7 +168,10 @@
+             self._json(400, {"error": "invalid_json"})
+             return
+         try:
+-            result = validate_container_insecure(body)
++            result = validate_container_secure(body)
++        except ContainerPolicyError as exc:
++            self._json(403, {"error": str(exc)})
++            return
+         except ValueError as exc:
+             self._json(400, {"error": str(exc)})
+             return
+@@ -129,7 +179,7 @@
+ 
+ 
+ def main() -> None:
+-    ThreadingHTTPServer(("0.0.0.0", 8000), RuntimeGuardHandler).serve_forever()
++    ThreadingHTTPServer(("0.0.0.0", 8000), PatchedRuntimeGuardHandler).serve_forever()
+ 
+ 
+ if __name__ == "__main__":

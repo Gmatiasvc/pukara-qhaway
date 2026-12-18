@@ -1,0 +1,17 @@
+services:
+  mesh:
+    build:
+      context: ./src
+    container_name: pq-lab-15-mesh
+    environment:
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_15_monolithic_key_never_revoked}}
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8015:8000"
+    networks:
+      - pq-net-15
+    restart: unless-stopped
+
+networks:
+  pq-net-15:
+    name: pq-net-15
+    driver: bridge

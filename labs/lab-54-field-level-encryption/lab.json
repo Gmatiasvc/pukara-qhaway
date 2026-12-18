@@ -1,0 +1,43 @@
+{
+  "id": "lab-54-field-level-encryption",
+  "number": "54",
+  "slug": "field-level-encryption",
+  "title": "Cifrado Selectivo a Nivel de Campo",
+  "book": 2,
+  "chapter": "XI",
+  "chapter_name": "Ingeniería de Privacidad (Waqaychay)",
+  "module": "Cifrado Selectivo a Nivel de Campo",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": [
+    "Python 3.12",
+    "SQLite In-Memory",
+    "Field-Level AEAD",
+    "HMAC Blind Index"
+  ],
+  "default_flag": "PQ{pq_demo_54_field_level_encryption}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Campo reservado de diagnóstico almacenado y expuesto en texto plano por GET /api/v1/records/dump.",
+  "briefing": {
+    "client": "Waqaychay PatientVault",
+    "sector": "Custodia de expedientes clínicos digitales",
+    "context": "El servicio almacena identificadores nacionales y diagnósticos médicos en claro dentro de SQLite y expone un volcado completo de registros en GET /api/v1/records/dump sin controles de autorización ni protección criptográfica a nivel de campo.",
+    "objective": "Audita los endpoints /api/v1/records/dump y /api/v1/records/search para verificar si los campos PII quedan expuestos en claro o protegidos mediante cifrado autenticado por campo e índice ciego.",
+    "credentials": "Ninguna en el escenario base; el servicio endurecido exige Authorization: Bearer <token>.",
+    "scope": [
+      {
+        "label": "Waqaychay PatientVault API",
+        "scheme": "http",
+        "port": 8054,
+        "path": "/",
+        "notes": "Soporta GET /health, GET /api/v1/records/dump, GET /api/v1/records/search y POST /api/v1/records"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / y GET /health para identificar el modo de almacenamiento y las rutas disponibles.",
+    "Inspecciona la respuesta de GET /api/v1/records/dump para verificar si los campos national_id y diagnosis se entregan en claro.",
+    "En la versión endurecida, valida que el almacenamiento en SQLite guarde únicamente sobres AEAD (nonce + tag HMAC-SHA256 + ciphertext) y un índice ciego HMAC-SHA256 para búsquedas exactas."
+  ],
+  "remediation_summary": "Cifrar cada campo sensible con sobres autenticados AEAD (clave derivada por campo, nonce aleatorio único, AAD vinculado a fila/campo y etiqueta HMAC-SHA256), reemplazar columnas consultables en claro por índices ciegos HMAC-SHA256(blind_key, valor) y exigir autorización explícita antes de proyectar datos."
+}

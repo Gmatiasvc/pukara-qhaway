@@ -1,0 +1,38 @@
+{
+  "id": "lab-24-business-workflow-integrity",
+  "number": "24",
+  "slug": "business-workflow-integrity",
+  "title": "Integridad de Flujos de Negocio",
+  "book": 1,
+  "chapter": "V",
+  "chapter_name": "Control de Acceso (Kichay)",
+  "module": "Integridad de Flujos de Negocio",
+  "difficulty": "Básico",
+  "estimated_minutes": 20,
+  "stack": ["Python 3.12", "Finite State Machine", "Workflow Integrity"],
+  "default_flag": "PQ{pq_demo_24_business_workflow_integrity}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Endpoint `GET /api/v1/orders/ORD-1001/artifact` tras forzar el salto directo `created -> fulfilled` en `POST /api/v1/orders/transition` sin pasar por `paid`.",
+  "briefing": {
+    "client": "Andes Fulfillment",
+    "sector": "Plataforma de despachos y licencias digitales",
+    "context": "El motor de órdenes expone `POST /api/v1/orders/transition` para avanzar el ciclo de vida de un pedido, pero acepta cualquier estado objetivo válido en el catálogo (`created -> fulfilled`) sin exigir la tabla de transiciones ni comprobación de pago previo (`paid`).",
+    "objective": "Inspecciona el pedido inicial `ORD-1001` en `GET /api/v1/orders/ORD-1001` (estado `created`), invoca `POST /api/v1/orders/transition` solicitando `target_state: \"fulfilled\"` directamente y retira el artefacto digital en `GET /api/v1/orders/ORD-1001/artifact`.",
+    "credentials": "Ninguna (orden `ORD-1001` pre-creada en estado `created`).",
+    "scope": [
+      {
+        "label": "API de Despachos Andes Fulfillment",
+        "scheme": "http",
+        "port": 8024,
+        "path": "/",
+        "notes": "Soporta `/api/v1/orders`, `/api/v1/orders/<id>`, `/api/v1/orders/transition` y `/api/v1/orders/<id>/artifact`"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta `GET /api/v1/orders/ORD-1001` para confirmar que el pedido está en `state: \"created\"` y `paid: false`.",
+    "Envía `POST /api/v1/orders/transition` con `{\"order_id\": \"ORD-1001\", \"target_state\": \"fulfilled\"}`.",
+    "Solicita `GET /api/v1/orders/ORD-1001/artifact` para verificar que el despacho entrega la licencia y la flag sin pago previo."
+  ],
+  "remediation_summary": "Definir una máquina de estados finitos explícita (`ALLOWED_TRANSITIONS`), rechazar saltos ilegales con `409 Conflict`, vincular la transición a `paid` con confirmación criptográfica del ledger de pagos en servidor y validar los invariantes antes de entregar artefactos."
+}

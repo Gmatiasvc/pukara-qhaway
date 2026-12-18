@@ -1,0 +1,17 @@
+--- a/src/app.py
++++ b/patch/app.py
+@@ -12,5 +12,13 @@
+-def issue_cert_vulnerable(san: str, ttl_days: int = 1825, pathlen: int | None = None) -> dict:
+-    ...
++MAX_CERT_TTL_SECONDS = 72 * 3600
++ALLOWED_LEDGER_SANS = {"treasury-api.kuntur.local"}
++
++def issue_cert_strict(san: str, ttl_seconds: int = MAX_CERT_TTL_SECONDS) -> dict:
++    # Impone pathlen=0, eku=["clientAuth"], sin comodines y TTL <= 72h
+@@ -71,4 +74,5 @@
+-            if not verify_ca_sig(cert):
+-                self._json(403, {"error": "untrusted_ca_signature"})
++            ok, reason = verify_mtls_peer(body.get("client_cert") or {})
++            if not ok:
++                self._json(403, {"error": reason})
+                 return

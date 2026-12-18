@@ -1,0 +1,42 @@
+{
+  "id": "lab-76-periodic-traffic-detection",
+  "number": "76",
+  "slug": "periodic-traffic-detection",
+  "title": "Detección Estadística de Tráfico Periódico",
+  "book": 3,
+  "chapter": "XV",
+  "chapter_name": "Segmentación y Tránsito en Red (Puriy)",
+  "module": "Detección Estadística de Tráfico Periódico",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": [
+    "Python 3.12",
+    "Traffic Telemetry",
+    "statistics & Coefficient of Variation"
+  ],
+  "default_flag": "PQ{pq_demo_76_periodic_traffic_detection}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Diagnóstico de brecha de detección expuesto en POST /api/v1/telemetry/egress cuando el analizador solo evalúa volumen total de bytes e ignora la periodicidad temporal hacia destinos no aprobados.",
+  "briefing": {
+    "client": "Qhawariy FlowAnalyzer",
+    "sector": "Motor de telemetría y detección estadística de tráfico saliente",
+    "context": "El analizador evalúa únicamente umbrales de volumen total de bytes por flujo sin medir la regularidad temporal de los intervalos entre envíos ni contrastar el destino contra hosts salientes autorizados.",
+    "objective": "Audita POST /api/v1/telemetry/egress para verificar si el servicio calcula media, desviación estándar y coeficiente de variación (CV = stdev / mean) sobre intervalos temporales y bloquea tráfico periódico anómalo fuera de ALLOWED_EGRESS_HOSTS.",
+    "credentials": "Ninguna (endpoint simulado de evaluación de telemetría saliente).",
+    "scope": [
+      {
+        "label": "Qhawariy FlowAnalyzer API",
+        "scheme": "http",
+        "port": 8076,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health y POST /api/v1/telemetry/egress"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / para revisar la lista de destinos salientes aprobados y los parámetros configurados.",
+    "Evalúa POST /api/v1/telemetry/egress con {\"destination_host\": \"<conceptual_placeholder>\", \"timestamps\": [0, 1], \"total_bytes\": 512} para analizar cómo responde el detector basado solo en volumen.",
+    "Verifica en el parche el uso de statistics.mean y statistics.stdev para bloquear y alertar con 403 cuando CV < 0.15 y el destino está fuera de ALLOWED_EGRESS_HOSTS."
+  ],
+  "remediation_summary": "Calcular los intervalos entre marcas temporales consecutivas con statistics.mean y statistics.stdev, obtener CV = stdev / mean y emitir alerta con bloqueo HTTP 403 cuando CV < 0.15 hacia destinos fuera de ALLOWED_EGRESS_HOSTS."
+}

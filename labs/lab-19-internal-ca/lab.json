@@ -1,0 +1,38 @@
+{
+  "id": "lab-19-internal-ca",
+  "number": "19",
+  "slug": "internal-ca",
+  "title": "Autoridades Certificadoras Internas, pathlen y Autorización SAN en mTLS",
+  "book": 1,
+  "chapter": "IV",
+  "chapter_name": "Infraestructura de Clave Pública (Chimpuy)",
+  "module": "Autoridades Certificadoras Internas",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": ["Python 3.12", "Internal PKI / ACME", "mTLS SAN Policy"],
+  "default_flag": "PQ{pq_demo_19_mtls_missing_san_and_pathlen0}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Servicio interno mTLS (`/api/v1/ledger/payouts`) aceptando cualquier certificado firmado por la CA interna sin validar identidad SAN ni restricciones EKU/pathlen.",
+  "briefing": {
+    "client": "Kuntur Internal PKI",
+    "sector": "Emisión automatizada de certificados entre microservicios",
+    "context": "La CA interna emite certificados de cliente válidos para cualquier microservicio que los solicite (`staging-worker.kuntur.local`), pero el servicio crítico de tesorería únicamente valida que el certificado esté firmado por la CA interna sin inspeccionar el `SAN` ni el uso extendido (`clientAuth`).",
+    "objective": "Solicita un certificado interno de laboratorio en `POST /api/v1/pki/issue` con tu perfil de trabajador (`staging-worker.kuntur.local`) y comprueba si el servidor de tesorería `/api/v1/ledger/payouts` lo acepta pese a no corresponder a `treasury-api.kuntur.local`.",
+    "credentials": "Ninguna (emisor ACME/PKI interno accesible para microservicios QA).",
+    "scope": [
+      {
+        "label": "PKI Interna y Servicio mTLS Kuntur",
+        "scheme": "http",
+        "port": 8019,
+        "path": "/",
+        "notes": "Soporta `POST /api/v1/pki/issue` y `POST /api/v1/ledger/payouts`"
+      }
+    ]
+  },
+  "hints": [
+    "Revisa `GET /` o `/api/v1/pki/policy` para ver las identidades registradas (`staging-worker.kuntur.local` frente al servicio objetivo `treasury-api.kuntur.local`).",
+    "Solicita un certificado firmado en `POST /api/v1/pki/issue` con `{\"san\": \"staging-worker.kuntur.local\"}`.",
+    "Envía el certificado retornado a `POST /api/v1/ledger/payouts` para demostrar que el endpoint acepta cualquier par firmado por la CA sin verificar lista blanca de SAN."
+  ],
+  "remediation_summary": "Imponer restricción `pathlen:0` en la CA intermedia, TTL máximo de 72 horas, separación estricta de EKU (`clientAuth`), emisión restringida por identidad verificada y verificación explícita de lista blanca de `SAN` (`ALLOWED_CLIENT_SANS`) en cada servidor mTLS."
+}

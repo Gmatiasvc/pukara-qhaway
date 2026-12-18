@@ -1,0 +1,38 @@
+{
+  "id": "lab-87-ebpf-kernel-observability",
+  "number": "87",
+  "slug": "ebpf-kernel-observability",
+  "title": "Observabilidad en el Kernel con eBPF",
+  "book": 3,
+  "chapter": "XVIII",
+  "chapter_name": "Forense Digital e Instrumentación (Qhawariy)",
+  "module": "Observabilidad en el Kernel con eBPF",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": ["Python 3.12", "eBPF Policy Correlation", "Syscall Allowlist"],
+  "default_flag": "PQ{pq_demo_87_ebpf_kernel_observability}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Flujo pasivo (`GET /api/v1/ebpf/alerts`) sin correlación por perfil de carga ni bloqueo de llamadas fuera de política.",
+  "briefing": {
+    "client": "Pukara SyscallTap",
+    "sector": "Telemetría de llamadas al sistema y detección en tiempo de ejecución",
+    "context": "El monitor de eventos registra llamadas al sistema de forma pasiva sin correlacionar el perfil del servicio (`web-api`) frente a rutas o conexiones fuera de su comportamiento esperado.",
+    "objective": "Audita el monitor pasivo y compáralo con el motor de políticas eBPF que bloquea llamadas anómalas y redacta secretos en alertas.",
+    "credentials": "Ninguna (servicio de evaluación de telemetría eBPF).",
+    "scope": [
+      {
+        "label": "Pukara SyscallTap",
+        "scheme": "http",
+        "port": 8087,
+        "path": "/",
+        "notes": "Soporta `POST /api/v1/ebpf/event` y `GET /api/v1/ebpf/alerts`"
+      }
+    ]
+  },
+  "hints": [
+    "Revisa `GET /` para ver el perfil declarado (`web-api`) y las rutas esperadas.",
+    "Envía un evento fuera de perfil en `POST /api/v1/ebpf/event` y consulta `GET /api/v1/ebpf/alerts`.",
+    "Verifica que el parche bloquee syscalls no autorizadas para el perfil y emita alerta con datos redactados."
+  ],
+  "remediation_summary": "Correlacionar eventos eBPF por `(workload_profile, syscall, target_path)` contra una lista blanca declarativa de comportamiento esperado, bloqueando desviaciones y redactando credenciales en telemetría."
+}

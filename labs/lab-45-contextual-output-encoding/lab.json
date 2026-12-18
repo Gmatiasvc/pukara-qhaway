@@ -1,0 +1,38 @@
+{
+  "id": "lab-45-contextual-output-encoding",
+  "number": "45",
+  "slug": "contextual-output-encoding",
+  "title": "Codificación Contextual en Renderizado",
+  "book": 2,
+  "chapter": "IX",
+  "chapter_name": "Aislamiento en el Navegador (Llanthu)",
+  "module": "Codificación Contextual en Renderizado",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 20,
+  "stack": ["Python 3.12", "Contextual HTML Encoding", "URL Scheme Validation"],
+  "default_flag": "PQ{pq_demo_45_contextual_output_encoding}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Metadato de configuración en GET /api/v1/config/debug cuando el renderizador opera en policy_mode raw-interpolation.",
+  "briefing": {
+    "client": "Qhawariy Viewer",
+    "sector": "Visor corporativo de tarjetas y enlaces técnicos",
+    "context": "El servicio de tarjetas HTML interpola directamente parámetros de consulta en texto HTML, atributos, enlaces y bloques JSON embebidos sin escape contextual ni validación del esquema de URL.",
+    "objective": "Audita GET /api/v1/card y GET /api/v1/config/debug para verificar si el renderizado aplica codificación contextual y restringe esquemas de enlace a http/https.",
+    "credentials": "Ninguna (endpoint público de previsualización de tarjetas).",
+    "scope": [
+      {
+        "label": "Visor Qhawariy Viewer",
+        "scheme": "http",
+        "port": 8045,
+        "path": "/",
+        "notes": "Soporta GET /, GET /api/v1/card?title=...&link=... y GET /api/v1/config/debug"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET /health y GET /api/v1/config/debug para inspeccionar el policy_mode activo y las reglas de renderizado.",
+    "Observa cómo GET /api/v1/card?title=...&link=... inserta los parámetros sin transformar en el nodo HTML, en el atributo data-title, en href y en el bloque JSON.",
+    "Verifica en el parche que title use html.escape(..., quote=True), el JSON embebido escape caracteres HTML peligrosos y link solo acepte esquemas http o https."
+  ],
+  "remediation_summary": "Aplicar html.escape(val, quote=True) en contextos HTML y de atributos, serializar datos embebidos con json.dumps neutralizando secuencias de ruptura de etiqueta y restringir esquemas de URL exclusivamente a {http, https}."
+}

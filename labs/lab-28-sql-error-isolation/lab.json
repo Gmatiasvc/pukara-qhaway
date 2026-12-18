@@ -1,0 +1,38 @@
+{
+  "id": "lab-28-sql-error-isolation",
+  "number": "28",
+  "slug": "sql-error-isolation",
+  "title": "Aislamiento de Errores en Motores Relacionales",
+  "book": 1,
+  "chapter": "VI",
+  "chapter_name": "Inyección en Motores de Datos (Ch'uya)",
+  "module": "Aislamiento de Errores en Motores Relacionales",
+  "difficulty": "Básico",
+  "estimated_minutes": 20,
+  "stack": ["Python 3.12", "SQLite 3", "Opaque Error Handling"],
+  "default_flag": "PQ{pq_demo_28_sql_error_isolation}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Respuesta HTTP `500` del bloque `except sqlite3.Error as exc` en `GET /api/v1/items/lookup?sku=...` exponiendo `sqlite_error`, `raw_sql` y `debug_flag`.",
+  "briefing": {
+    "client": "Mayu Inventory",
+    "sector": "Servicio de consulta de existencias por código SKU",
+    "context": "El servicio `Mayu Inventory` consulta una base `sqlite3` en memoria con la tabla `items(sku, stock)` interpolando el parámetro `sku` directamente en la sentencia SQL. Ante una excepción `sqlite3.Error`, el manejador retorna un diagnóstico interno detallado con el error del motor, la consulta SQL cruda y `debug_flag`.",
+    "objective": "Inspecciona `GET /` y `GET /health`, valida las consultas nominales en `GET /api/v1/items/lookup?sku=...` y comprueba en la contraparte defensiva la validación estricta de `sku`, las consultas parametrizadas y el aislamiento de fallos mediante respuestas opacas con `trace_id`.",
+    "credentials": "Ninguna (endpoint público de consulta de inventario).",
+    "scope": [
+      {
+        "label": "Inventario Mayu Inventory",
+        "scheme": "http",
+        "port": 8028,
+        "path": "/",
+        "notes": "Soporta `GET /health`, `GET /` y `GET /api/v1/items/lookup?sku=...`"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta `GET /` y `GET /health` para identificar los códigos SKU de ejemplo y el modo de reporte de errores activo.",
+    "Verifica el flujo nominal con `GET /api/v1/items/lookup?sku=MAYU-100` y analiza la respuesta HTTP `500` cuando el bloque `except sqlite3.Error` captura un fallo.",
+    "Comprueba en el parche que `sku` cumpla `^[A-Z0-9-]{3,24}$`, que la consulta use `WHERE sku = ?` y que cualquier fallo interno devuelva únicamente `{\"error\": \"storage_unavailable\", \"trace_id\": ...}` sin detalles de esquema."
+  ],
+  "remediation_summary": "Validar el identificador `sku` contra `^[A-Z0-9-]{3,24}$` devolviendo `400`, emplear consultas SQLite parametrizadas (`WHERE sku = ?`) y aislar todas las excepciones internas tras respuestas HTTP `500` opacas con `{\"error\": \"storage_unavailable\", \"trace_id\": ...}`."
+}

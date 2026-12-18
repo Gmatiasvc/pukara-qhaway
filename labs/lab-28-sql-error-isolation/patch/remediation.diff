@@ -1,0 +1,124 @@
+--- src/app.py	2026-12-17 22:12:04.723409535 -0500
++++ patch/app.py	2026-12-17 22:12:05.723428824 -0500
+@@ -1,13 +1,14 @@
+-"""Mayu Inventory — escenario vulnerable por interpolación SQL y fuga de trazas de error."""
++"""Mayu Inventory endurecido — validación estricta de SKU, SQL parametrizado y errores opacos."""
+ 
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ import json
+-import os
++import re
++import secrets
+ import sqlite3
+ import threading
+ from urllib.parse import parse_qs, urlsplit
+ 
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_28_sql_error_isolation}")
++SKU_RE = re.compile(r"^[A-Z0-9-]{3,24}$")
+ 
+ SEED_ITEMS = [
+     ("MAYU-100", 42),
+@@ -37,7 +38,31 @@
+ DB_LOCK = threading.Lock()
+ 
+ 
+-class MayuInventoryHandler(BaseHTTPRequestHandler):
++def validate_sku(raw_sku: object) -> str:
++    """Exige estrictamente el formato ^[A-Z0-9-]{3,24}$ sin saltos de línea."""
++    if not isinstance(raw_sku, str) or not SKU_RE.fullmatch(raw_sku):
++        raise ValueError("invalid_sku_format")
++    return raw_sku
++
++
++def lookup_item(
++    conn: sqlite3.Connection,
++    lock: threading.Lock,
++    raw_sku: object,
++) -> tuple[str, int] | None:
++    """Consulta existencias por SKU usando validación previa y parámetro enlazado '?'."""
++    sku = validate_sku(raw_sku)
++    with lock:
++        row = conn.execute(
++            "SELECT sku, stock FROM items WHERE sku = ?",
++            (sku,),
++        ).fetchone()
++    if row is None:
++        return None
++    return row[0], row[1]
++
++
++class PatchedMayuInventoryHandler(BaseHTTPRequestHandler):
+     db_conn = DB_CONN
+     db_lock = DB_LOCK
+ 
+@@ -55,7 +80,7 @@
+     def do_GET(self) -> None:  # noqa: N802
+         parsed = urlsplit(self.path)
+         if parsed.path == "/health":
+-            self._json(200, {"status": "ok", "service": "mayu-inventory", "error_mode": "verbose-sqlite-trace"})
++            self._json(200, {"status": "ok", "service": "mayu-inventory", "error_mode": "opaque-isolated"})
+             return
+         if parsed.path == "/":
+             self._json(
+@@ -63,44 +88,39 @@
+                 {
+                     "service": "mayu-inventory",
+                     "endpoints": ["/health", "/api/v1/items/lookup"],
+-                    "sample_skus": ["MAYU-100", "MAYU-200", "KUNTUR-01"],
+-                    "example": "/api/v1/items/lookup?sku=MAYU-100",
++                    "sku_pattern": SKU_RE.pattern,
++                    "error_mode": "opaque-isolated",
+                 },
+             )
+             return
+         if parsed.path == "/api/v1/items/lookup":
+             params = parse_qs(parsed.query, keep_blank_values=True)
+             skus = params.get("sku")
+-            if not skus or not skus[0]:
++            if skus is None:
+                 self._json(400, {"error": "missing_sku"})
+                 return
+-            sku = skus[0]
+-            # Defecto: interpola sku directamente y filtra trazas SQL internas en HTTP 500
+-            sql = f"SELECT sku, stock FROM items WHERE sku = '{sku}'"
++            if len(skus) != 1:
++                self._json(400, {"error": "invalid_sku_format"})
++                return
+             try:
+-                with self.db_lock:
+-                    row = self.db_conn.execute(sql).fetchone()
+-            except sqlite3.Error as exc:
+-                self._json(
+-                    500,
+-                    {
+-                        "error": "database_error",
+-                        "sqlite_error": str(exc),
+-                        "raw_sql": sql,
+-                        "debug_flag": FLAG,
+-                    },
+-                )
++                item = lookup_item(self.db_conn, self.db_lock, skus[0])
++            except ValueError as exc:
++                self._json(400, {"error": str(exc)})
++                return
++            except Exception:
++                # Aislamiento estricto: nunca expone excepciones SQL ni detalles de esquema
++                self._json(500, {"error": "storage_unavailable", "trace_id": secrets.token_hex(8)})
+                 return
+-            if row is None:
+-                self._json(404, {"error": "sku_not_found", "sku": sku})
++            if item is None:
++                self._json(404, {"error": "sku_not_found"})
+                 return
+-            self._json(200, {"sku": row[0], "stock": row[1], "found": True})
++            self._json(200, {"sku": item[0], "stock": item[1], "found": True})
+             return
+         self._json(404, {"error": "not_found"})
+ 
+ 
+ def main() -> None:
+-    ThreadingHTTPServer(("0.0.0.0", 8000), MayuInventoryHandler).serve_forever()
++    ThreadingHTTPServer(("0.0.0.0", 8000), PatchedMayuInventoryHandler).serve_forever()
+ 
+ 
+ if __name__ == "__main__":

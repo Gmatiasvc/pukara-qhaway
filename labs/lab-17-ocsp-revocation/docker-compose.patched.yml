@@ -1,0 +1,17 @@
+services:
+  ocsp:
+    build:
+      context: ./src
+    container_name: pq-lab-17-ocsp
+    volumes:
+      - ./patch/app.py:/app/app.py:ro
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8017:8000"
+    networks:
+      - pq-net-17
+    restart: unless-stopped
+
+networks:
+  pq-net-17:
+    name: pq-net-17
+    driver: bridge

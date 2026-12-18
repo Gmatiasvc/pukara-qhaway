@@ -1,0 +1,43 @@
+{
+  "id": "lab-67-posix-identity-linker",
+  "number": "67",
+  "slug": "posix-identity-linker",
+  "title": "Identidades POSIX y Enlazado Dinámico",
+  "book": 3,
+  "chapter": "XIV",
+  "chapter_name": "Seguridad en el Núcleo Linux (Pukara)",
+  "module": "Identidades POSIX y Enlazado Dinámico",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": [
+    "Python 3.12",
+    "POSIX Credentials (RUID/EUID)",
+    "Dynamic Linker (AT_SECURE)",
+    "Trusted Library Directories"
+  ],
+  "default_flag": "PQ{pq_demo_67_posix_identity_linker}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Respuesta de POST /api/v1/linker/resolve cuando el cargador simulado opera con euid == 0 != ruid y acepta ld_preload o rutas rpath no confiables.",
+  "briefing": {
+    "client": "Pukara LinkerAudit",
+    "sector": "Infraestructura de sistemas Linux y auditoría de binarios privilegiados",
+    "context": "El servicio simula la resolución de bibliotecas compartidas de un binario con transición de privilegios (euid != ruid), pero omite la bandera AT_SECURE y permite variables ld_preload y rutas rpath relativas o fuera de directorios del sistema.",
+    "objective": "Audita POST /api/v1/linker/resolve para comprobar si el enlazador protege la transición de identidad POSIX restringiendo la carga a directorios confiables propiedad de root.",
+    "credentials": "Ninguna (simulador declarativo de política del enlazador dinámico).",
+    "scope": [
+      {
+        "label": "Pukara LinkerAudit API",
+        "scheme": "http",
+        "port": 8067,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health y POST /api/v1/linker/resolve"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / y GET /health para revisar el contrato del entorno {euid, ruid, ld_preload, rpath}.",
+    "Evalúa POST /api/v1/linker/resolve con euid=0, ruid=1000 y un ld_preload o rpath personalizado para observar el comportamiento del cargador base.",
+    "Verifica en el parche que AT_SECURE = (euid != ruid) rechace ld_preload, rutas no canónicas y cualquier directorio distinto de /usr/lib/x86_64-linux-gnu o /lib/x86_64-linux-gnu propiedad de root."
+  ],
+  "remediation_summary": "Aplicar la invariante AT_SECURE = (euid != ruid) rechazando ld_preload y rutas no canónicas durante transiciones de privilegio, y restringir la búsqueda dinámica exclusivamente a directorios canónicos confiables (/usr/lib/x86_64-linux-gnu y /lib/x86_64-linux-gnu) pertenecientes a root."
+}

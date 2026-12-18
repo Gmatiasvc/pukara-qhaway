@@ -1,0 +1,38 @@
+{
+  "id": "lab-14-kms-envelope-encryption",
+  "number": "14",
+  "slug": "kms-envelope-encryption",
+  "title": "Cifrado por Sobres con KMS y Trasplante sin AAD",
+  "book": 1,
+  "chapter": "III",
+  "chapter_name": "Integridad Criptográfica (Pakay)",
+  "module": "Cifrado por Sobres Mediante KMS",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": ["Python 3.12", "Envelope KMS", "AAD Binding"],
+  "default_flag": "PQ{pq_demo_14_envelope_transplant_no_aad}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Sobre cifrado de `tenant=admin` trasplantable a una solicitud de descifrado bajo `tenant=analista` por falta de contexto AAD.",
+  "briefing": {
+    "client": "Killa Document KMS",
+    "sector": "Almacén documental multi-inquilino",
+    "context": "Cada documento se cifra mediante cifrado por sobres (`wrapped_dek` + `ciphertext` + `nonce`), pero ni el envoltorio KMS ni la etiqueta de cifrado vinculan el `tenant_id` o identificador del documento como Datos Asociados Autenticados (`AAD` / `EncryptionContext`).",
+    "objective": "Inspecciona el catálogo de sobres en `/api/v1/docs/envelopes`, localiza el sobre perteneciente a `tenant=admin` (`doc_id=doc-flag`) y solicita descifrar su contenido enviando dicho sobre bajo tu propio inquilino autorizado (`analista`) en `POST /api/v1/docs/decrypt`.",
+    "credentials": "Inquilino autorizado: `analista` (token de cabecera `X-Tenant: analista`).",
+    "scope": [
+      {
+        "label": "Servicio KMS Documental Killa",
+        "scheme": "http",
+        "port": 8014,
+        "path": "/",
+        "notes": "Soporta `GET /api/v1/docs/envelopes` y `POST /api/v1/docs/decrypt`"
+      }
+    ]
+  },
+  "hints": [
+    "Lista los metadatos de sobres disponibles mediante `GET /api/v1/docs/envelopes` (observa el sobre de `doc-flag` perteneciente a `admin`).",
+    "El endpoint `POST /api/v1/docs/decrypt` comprueba únicamente que tengas permiso sobre `tenant`, pero desencapsula cualquier `wrapped_dek` + `ciphertext` sin validar que el `AAD` pertenezca al mismo inquilino.",
+    "Envía el objeto `envelope` completo de `doc-flag` dentro de `POST /api/v1/docs/decrypt` con cabecera `X-Tenant: analista` para leer el contenido descifrado con la flag."
+  ],
+  "remediation_summary": "Generar `DEK` aleatoria por registro envuelta mediante `KEK` con `EncryptionContext` explícito (`tenant_id`, `doc_id`) y autenticar el texto cifrado vinculando el mismo `AAD` canónico antes de descifrar."
+}

@@ -1,0 +1,42 @@
+{
+  "id": "lab-75-boot-mechanism-integrity",
+  "number": "75",
+  "slug": "boot-mechanism-integrity",
+  "title": "Integridad de Mecanismos de Arranque",
+  "book": 3,
+  "chapter": "XV",
+  "chapter_name": "Segmentación y Tránsito en Red (Puriy)",
+  "module": "Integridad de Mecanismos de Arranque",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": [
+    "Python 3.12",
+    "Boot Integrity",
+    "SHA-256 & HMAC Signed Manifest"
+  ],
+  "default_flag": "PQ{pq_demo_75_boot_mechanism_integrity}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Configuración de arranque expuesta en POST /api/v1/boot/verify cuando el cargador admite unidades alteradas o no firmadas sin validar huella SHA-256 contra el manifiesto firmado.",
+  "briefing": {
+    "client": "Suyay BootGuard",
+    "sector": "Verificador de integridad de unidades de inicio y servicios systemd",
+    "context": "El servicio evalúa descriptores de unidades de arranque sin comprobar su resumen SHA-256 canónico ni la firma HMAC del manifiesto autorizado, permitiendo cargar definiciones modificadas.",
+    "objective": "Audita POST /api/v1/boot/verify para comprobar si el sistema calcula el hash SHA-256 canónico de la unidad, valida el manifiesto firmado con HMAC y pone en cuarentena unidades sin firma válida.",
+    "credentials": "Ninguna en el escenario base; la versión endurecida exige manifiesto SHA-256 canónico autenticado por HMAC.",
+    "scope": [
+      {
+        "label": "Suyay BootGuard API",
+        "scheme": "http",
+        "port": 8075,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health, GET /api/v1/boot/units y POST /api/v1/boot/verify"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET /api/v1/boot/units para observar las unidades base registradas y sus metadatos.",
+    "Evalúa POST /api/v1/boot/verify con {\"unit\": \"<conceptual_placeholder>\"} omitiendo firma de manifiesto para comprobar la falta de verificación criptográfica.",
+    "Comprueba en el parche el cálculo de hashlib.sha256 canónico, la comparación en tiempo constante con hmac.compare_digest y la cuarentena 403 de unidades no firmadas o alteradas."
+  ],
+  "remediation_summary": "Calcular el resumen hashlib.sha256 canónico de cada descriptor de unidad, verificar la coincidencia contra un manifiesto firmado con HMAC usando hmac.compare_digest y enviar a cuarentena con HTTP 403 toda unidad no firmada o alterada."
+}

@@ -1,0 +1,38 @@
+{
+  "id": "lab-29-observational-query-invariance",
+  "number": "29",
+  "slug": "observational-query-invariance",
+  "title": "Invariancia Observacional en Consultas",
+  "book": 1,
+  "chapter": "VI",
+  "chapter_name": "Inyección en Motores de Datos (Ch'uya)",
+  "module": "Invariancia Observacional en Consultas",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": ["Python 3.12", "SQLite3", "Observational Query Invariance"],
+  "default_flag": "PQ{pq_demo_29_observational_query_invariance}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Columna privada recovery_code de la cuenta admin_urku en la tabla accounts cuando la respuesta de GET /api/v1/accounts/status refleja diferencias observables en la evaluación dinámica de predicados.",
+  "briefing": {
+    "client": "Urku Accounts",
+    "sector": "Directorio de cuentas y verificación de códigos de recuperación",
+    "context": "El servicio de consulta de cuentas construye la cláusula WHERE por interpolación de cadenas y devuelve diferencias observables (estado y conteo) según el resultado dinámico del predicado, creando un oráculo sobre atributos privados.",
+    "objective": "Audita GET /api/v1/accounts/status y POST /api/v1/accounts/verify-recovery para verificar si las consultas separan código y datos con invariancia observacional.",
+    "credentials": "Cuentas públicas de prueba: operador_urku, auditor_urku (cuenta objetivo: admin_urku).",
+    "scope": [
+      {
+        "label": "Servicio Urku Accounts",
+        "scheme": "http",
+        "port": 8029,
+        "path": "/",
+        "notes": "Soporta GET /health, GET /, GET /api/v1/accounts/status?username=... y POST /api/v1/accounts/verify-recovery"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / para conocer los endpoints expuestos y las cuentas públicas de ejemplo.",
+    "Evalúa cómo varían status y count en GET /api/v1/accounts/status?username=<conceptual_placeholder> según el resultado del predicado en SQLite.",
+    "Comprueba en el parche la validación estricta ^[a-z0-9._-]{3,32}$, la parametrización sobre username y tier, y la respuesta uniforme independiente de columnas privadas."
+  ],
+  "remediation_summary": "Validar username con ^[a-z0-9._-]{3,32}$, ejecutar consultas parametrizadas proyectando exclusivamente columnas públicas (username, tier) y emitir respuestas de estructura y longitud uniformes independientes de campos privados."
+}

@@ -1,0 +1,17 @@
+--- a/src/app.py
++++ b/patch/app.py
+@@ -42,17 +35,20 @@
+-def verify_token_vulnerable(token: str) -> dict | None:
++FORBIDDEN_HEADER_KEYS = {"jku", "x5u", "jwk", "x5c"}
++TRUSTED_KEYRING = {"tampu-rsa-2026": {"expected_alg": "RS256", ...}}
++
++def verify_token_strict(token: str) -> dict | None:
+     ...
+-    if alg == "HS256":
+-        secret = key_entry["public_pem"].encode("utf-8")
+-        ...
++    if FORBIDDEN_HEADER_KEYS.intersection(header.keys()):
++        return None
++    entry = TRUSTED_KEYRING.get(header.get("kid"))
++    if not entry or header.get("alg") != entry["expected_alg"]:
++        return None

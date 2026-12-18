@@ -1,0 +1,38 @@
+{
+  "id": "lab-85-live-forensic-acquisition",
+  "number": "85",
+  "slug": "live-forensic-acquisition",
+  "title": "Adquisición Forense en Sistemas Activos",
+  "book": 3,
+  "chapter": "XVIII",
+  "chapter_name": "Forense Digital e Instrumentación (Qhawariy)",
+  "module": "Adquisición Forense en Sistemas Activos",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": ["Python 3.12", "RFC 3227 Order of Volatility", "SHA-256 Custody"],
+  "default_flag": "PQ{pq_demo_85_live_forensic_acquisition}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Paquete forense (`GET /api/v1/forensics/bundle`) generado con mutación del origen y sin cadena de custodia verificada.",
+  "briefing": {
+    "client": "Qhawariy EvidenceCollector",
+    "sector": "Respuesta a incidentes y preservación de evidencia digital",
+    "context": "El servicio de recolección recopila artefactos de sistemas activos sin operar en modo solo lectura ni respetar el orden de volatilidad RFC 3227, alterando contadores internos del origen y omitiendo huellas SHA-256 de custodia.",
+    "objective": "Audita la ruta de adquisición comparando la línea base mutable contra el colector endurecido que preserva inmutabilidad del origen, orden RFC 3227 y manifiesto HMAC-SHA256.",
+    "credentials": "Ninguna (API local de auditoría forense).",
+    "scope": [
+      {
+        "label": "Qhawariy EvidenceCollector",
+        "scheme": "http",
+        "port": 8085,
+        "path": "/",
+        "notes": "Soporta `POST /api/v1/forensics/collect` y `GET /api/v1/forensics/bundle`"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta `GET /` para inspeccionar el orden de captura y los artefactos disponibles.",
+    "Envía una orden de recolección en `POST /api/v1/forensics/collect` y revisa `source_mutations` y `custody_manifest`.",
+    "Verifica que el parche exija estrictamente `[\"volatile_memory\", \"process_fds\", \"network_sockets\", \"disk_logs\"]` sobre instantánea de solo lectura."
+  ],
+  "remediation_summary": "Aplicar adquisición sobre instantánea inmutable de solo lectura sin alterar la fuente viva, imponer orden estricto de volatilidad RFC 3227 y sellar cada artefacto con SHA-256 y manifiesto firmado por HMAC."
+}

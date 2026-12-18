@@ -1,0 +1,38 @@
+{
+  "id": "lab-39-declarative-deserialization",
+  "number": "39",
+  "slug": "declarative-deserialization",
+  "title": "Deserialización Declarativa Segura",
+  "book": 2,
+  "chapter": "VII",
+  "chapter_name": "Fronteras de Ejecución en Servidor (Yaykuy)",
+  "module": "Deserialización Declarativa Segura",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 20,
+  "stack": ["Python 3.12", "Declarative JSON", "Strict Schema Validation"],
+  "default_flag": "PQ{pq_demo_39_declarative_deserialization}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Respuesta de POST /api/v1/config/import al invocar una fábrica interna desde el registro abierto FACTORIES.",
+  "briefing": {
+    "client": "Kuntur ConfigSync",
+    "sector": "Importador corporativo de configuraciones y preferencias",
+    "context": "El decodificador JSON despacha el campo type contra una tabla abierta de constructores (FACTORIES) en lugar de restringirse a un DTO declarativo cerrado de preferencias.",
+    "objective": "Inspecciona GET /api/v1/config/schema y audita POST /api/v1/config/import para validar si el servidor limita los tipos aceptados al esquema declarativo esperado.",
+    "credentials": "Ninguna (endpoint público de importación de preferencias).",
+    "scope": [
+      {
+        "label": "Importador Kuntur ConfigSync",
+        "scheme": "http",
+        "port": 8039,
+        "path": "/",
+        "notes": "Soporta GET /, GET /api/v1/config/schema y POST /api/v1/config/import"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / y GET /api/v1/config/schema para revisar el esquema nominal y el registro de constructores activo.",
+    "Comprueba cómo responde POST /api/v1/config/import cuando se envía un objeto con {\"type\": \"<conceptual_placeholder>\"} distinto de preference.",
+    "Verifica en el parche que se eliminen los constructores dinámicos y solo se acepte un diccionario con type == preference, key: str y value: str."
+  ],
+  "remediation_summary": "Eliminar el registro dinámico de constructores y validar estrictamente el JSON como diccionario cerrado con type igual a preference y campos tipados key: str y value: str."
+}

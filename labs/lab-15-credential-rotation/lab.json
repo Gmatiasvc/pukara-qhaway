@@ -1,0 +1,38 @@
+{
+  "id": "lab-15-credential-rotation",
+  "number": "15",
+  "slug": "credential-rotation",
+  "title": "Rotación Continua y Revocación de Claves de Servicio",
+  "book": 1,
+  "chapter": "III",
+  "chapter_name": "Integridad Criptográfica (Pakay)",
+  "module": "Rotación Continua de Credenciales",
+  "difficulty": "Básico",
+  "estimated_minutes": 20,
+  "stack": ["Python 3.12", "Keyring Versionado", "Grace Window / Revocation"],
+  "default_flag": "PQ{pq_demo_15_monolithic_key_never_revoked}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Endpoint `/api/v1/service/flag` aceptando una clave monolítica histórica sin versión ni revocación.",
+  "briefing": {
+    "client": "Urqu Service Mesh",
+    "sector": "Autenticación entre microservicios internos",
+    "context": "El servicio utiliza una única clave estática sin identificador de versión (`key_id`). Aunque el equipo anunció la rotación de una credencial antigua expuesta en registros de despliegue de 2024, la aplicación sigue aceptándola para evitar cortes.",
+    "objective": "Inspecciona el estado de despliegue en `/api/v1/auth/rotation-status` y comprueba si la credencial histórica de migración sigue otorgando acceso a `/api/v1/service/flag`.",
+    "credentials": "Ninguna (consulta inicial pública al descriptor de estado de rotación).",
+    "scope": [
+      {
+        "label": "Servicio Auth Urqu",
+        "scheme": "http",
+        "port": 8015,
+        "path": "/",
+        "notes": "Soporta `/api/v1/auth/rotation-status` y `/api/v1/service/flag`"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta `GET /api/v1/auth/rotation-status` para revisar el historial de llaves y notas de migración.",
+    "El campo `legacy_fallback_note` indica el identificador de clave heredada que nunca fue revocado en producción (`pq_demo_urqu_legacy_2024`).",
+    "Envía `Authorization: Bearer pq_demo_urqu_legacy_2024` a `GET /api/v1/service/flag` para extraer la flag."
+  ],
+  "remediation_summary": "Versionar cada credencial mediante `key_id` explícito (`k-2026-02` activa, `k-2026-01` en ventana de gracia acotada), validar en tiempo constante (`hmac.compare_digest`) y mantener lista de revocación inmediata para claves retiradas."
+}

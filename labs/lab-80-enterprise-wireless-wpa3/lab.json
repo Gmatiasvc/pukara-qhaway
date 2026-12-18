@@ -1,0 +1,42 @@
+{
+  "id": "lab-80-enterprise-wireless-wpa3",
+  "number": "80",
+  "slug": "enterprise-wireless-wpa3",
+  "title": "Seguridad Inalámbrica Empresarial",
+  "book": 3,
+  "chapter": "XVI",
+  "chapter_name": "Protocolos de Red Perimetrales (T'inkiy)",
+  "module": "Seguridad Inalámbrica Empresarial",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": [
+    "Python 3.12",
+    "WPA3-Enterprise & SAE",
+    "PMF 802.11w & RADIUS Pinning"
+  ],
+  "default_flag": "PQ{pq_demo_80_enterprise_wireless_wpa3}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Llave de red corporativa expuesta en POST /api/v1/wlan/associate cuando el controlador acepta suites heredadas, PMF deshabilitado u omite la huella del servidor RADIUS.",
+  "briefing": {
+    "client": "Wamani WLANPolicy",
+    "sector": "Controlador de políticas de asociación inalámbrica empresarial",
+    "context": "El punto de acceso acepta degradación hacia suites heredadas sin Protected Management Frames (802.11w) y omite validar el pin SHA-256 del certificado RADIUS durante la asociación.",
+    "objective": "Audita POST /api/v1/wlan/associate para verificar si la política endurecida exige exclusivamente WPA3-Enterprise o WPA3-SAE, pmf_mode igual a required y coincidencia exacta de radius_cert_sha256.",
+    "credentials": "Ninguna en el escenario base; el perfil endurecido exige suite WPA3, PMF obligatorio y huella RADIUS fijada.",
+    "scope": [
+      {
+        "label": "Wamani WLANPolicy API",
+        "scheme": "http",
+        "port": 8080,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health y POST /api/v1/wlan/associate"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / para revisar el SSID corporativo, las suites declaradas y la huella SHA-256 esperada del servidor RADIUS.",
+    "Evalúa POST /api/v1/wlan/associate enviando {\"suite\": \"<conceptual_placeholder>\", \"pmf_mode\": \"<conceptual_placeholder>\", \"radius_cert_sha256\": \"<conceptual_placeholder>\"} para comprobar si el controlador admite degradación.",
+    "Verifica en el parche el rechazo 403 para suites fuera de WPA3-Enterprise/WPA3-SAE, pmf_mode distinto de required y huellas radius_cert_sha256 que no coincidan exactamente con hmac.compare_digest."
+  ],
+  "remediation_summary": "Restringir la asociación inalámbrica a WPA3-Enterprise y WPA3-SAE, exigir Protected Management Frames en modo required y validar la huella SHA-256 fijada del servidor RADIUS mediante hmac.compare_digest."
+}

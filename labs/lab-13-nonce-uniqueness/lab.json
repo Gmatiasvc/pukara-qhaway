@@ -1,0 +1,38 @@
+{
+  "id": "lab-13-nonce-uniqueness",
+  "number": "13",
+  "slug": "nonce-uniqueness",
+  "title": "Unicidad de Nonces en Cifrado por Flujo de Claves",
+  "book": 1,
+  "chapter": "III",
+  "chapter_name": "Integridad Criptográfica (Pakay)",
+  "module": "Unicidad de Nonces en Cifrado y Firmas",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": ["Python 3.12", "Stream KeyReuse", "CSPRNG Nonce"],
+  "default_flag": "PQ{pq_demo_13_reused_counter_nonce_xor}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Texto cifrado de telemetría en `/api/v1/crypto/telemetry` cifrado bajo el mismo nonce reinicializado que `/api/v1/crypto/encrypt`.",
+  "briefing": {
+    "client": "Anti-Counter Vault",
+    "sector": "Telemetría cifrada distribuida",
+    "context": "Dos réplicas de cifrado comparten la misma clave maestra e inicializan su contador de nonces en `1` tras cada reinicio. Una réplica cifró el registro secreto al arrancar usando `nonce=000000000000000000000001`.",
+    "objective": "Inspecciona el sobre cifrado de telemetría en `/api/v1/crypto/telemetry`, cifra un texto plano conocido en `/api/v1/crypto/encrypt` (que reinicia o reutiliza el mismo `(K, N)`), aplica cancelación XOR `C1 ^ C2 = P1 ^ P2` y recupera la flag.",
+    "credentials": "Ninguna (servicio de cifrado de muestras accesible directamente).",
+    "scope": [
+      {
+        "label": "Servicio Criptográfico Anti-Counter",
+        "scheme": "http",
+        "port": 8013,
+        "path": "/",
+        "notes": "Soporta `GET /api/v1/crypto/telemetry` y `POST /api/v1/crypto/encrypt`"
+      }
+    ]
+  },
+  "hints": [
+    "Obtén el registro secreto cifrado con `GET /api/v1/crypto/telemetry` y anota su campo `nonce_hex`.",
+    "Al enviar cualquier `plaintext` a `POST /api/v1/crypto/encrypt`, el servicio genera un cifrado con el mismo `nonce_hex` reiniciado.",
+    "Como ambos cifrados usan el mismo flujo de clave `K_stream(K, N)`, calcula `bytes_xor(telemetry_ct, sample_ct) ^ sample_pt` para recuperar el texto plano de la flag."
+  ],
+  "remediation_summary": "Generar nonces de 96 bits con `os.urandom(12)` en cada operación, autenticar cada mensaje con etiqueta MAC/GCM (AAD) y registrar invocaciones por clave para respetar la cota de seguridad <= 2^32."
+}

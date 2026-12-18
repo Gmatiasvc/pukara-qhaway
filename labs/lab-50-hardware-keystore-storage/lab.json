@@ -1,0 +1,38 @@
+{
+  "id": "lab-50-hardware-keystore-storage",
+  "number": "50",
+  "slug": "hardware-keystore-storage",
+  "title": "Resguardo Criptográfico Respaldado por Hardware",
+  "book": 2,
+  "chapter": "X",
+  "chapter_name": "Seguridad en Plataformas Móviles (Apaychay)",
+  "module": "Resguardo Criptográfico Respaldado por Hardware",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": ["Python 3.12", "Mobile Keystore / Keychain", "Authenticated Key Wrapping"],
+  "default_flag": "PQ{pq_demo_50_hardware_keystore_storage}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Respuesta de GET /api/v1/mobile/backup cuando el almacén móvil serializa secretos de sesión en texto plano bajo preferencias exportables (allow_backup=True).",
+  "briefing": {
+    "client": "Apaychay VaultSync",
+    "sector": "Banca móvil y sincronización local de credenciales",
+    "context": "El cliente móvil persiste tokens y secretos de sesión en preferencias compartidas locales con respaldos habilitados (allow_backup=True) sin envoltorio criptográfico vinculado al Keystore de hardware.",
+    "objective": "Audita GET /api/v1/mobile/backup y POST /api/v1/mobile/session para evaluar si el almacenamiento excluye respaldos exportables y protege las credenciales mediante un enclave no exportable.",
+    "credentials": "Ninguna (simulador local Apaychay VaultSync).",
+    "scope": [
+      {
+        "label": "Simulador Apaychay VaultSync",
+        "scheme": "http",
+        "port": 8050,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health, GET /api/v1/mobile/session, POST /api/v1/mobile/session y GET /api/v1/mobile/backup"
+      }
+    ]
+  },
+  "hints": [
+    "Inspecciona GET / y GET /health para revisar el modo de persistencia activo y el indicador allow_backup.",
+    "Consulta GET /api/v1/mobile/backup o registra una sesión con POST /api/v1/mobile/session usando {\"user_id\": \"<conceptual_placeholder>\", \"session_secret\": \"<conceptual_placeholder>\"} para observar cómo se serializan las preferencias.",
+    "Verifica en el parche que /api/v1/mobile/backup devuelva 403 y que toda credencial se persista únicamente como wrapped_key_blob autenticado con hardware_backed=True y exportable=False."
+  ],
+  "remediation_summary": "Deshabilitar respaldos exportables (allow_backup=False), envolver las credenciales de sesión mediante una clave no exportable respaldada por hardware (Keystore/Secure Enclave) con autenticación HMAC ligada al contexto y evitar almacenar o serializar secretos en claro."
+}

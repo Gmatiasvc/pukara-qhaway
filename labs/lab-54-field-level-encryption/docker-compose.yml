@@ -1,0 +1,17 @@
+services:
+  app:
+    build:
+      context: ./src
+    container_name: pq-lab-54-app
+    environment:
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_54_field_level_encryption}}
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8054:8000"
+    networks:
+      - pq-net-54
+    restart: unless-stopped
+
+networks:
+  pq-net-54:
+    name: pq-net-54
+    driver: bridge

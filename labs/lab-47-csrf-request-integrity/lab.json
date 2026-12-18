@@ -1,0 +1,38 @@
+{
+  "id": "lab-47-csrf-request-integrity",
+  "number": "47",
+  "slug": "csrf-request-integrity",
+  "title": "Integridad de Peticiones entre Sitios",
+  "book": 2,
+  "chapter": "IX",
+  "chapter_name": "Aislamiento en el Navegador (Llanthu)",
+  "module": "Integridad de Peticiones entre Sitios",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": ["Python 3.12", "SameSite Cookie", "Origin & HMAC CSRF Token"],
+  "default_flag": "PQ{pq_demo_47_csrf_request_integrity}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Estado exportado en GET /api/v1/settings/export cuando la sesión habilita auditoría y permite mutación en POST /api/v1/settings/email sin SameSite, Origin ni token CSRF.",
+  "briefing": {
+    "client": "Inti Settings",
+    "sector": "Panel corporativo de preferencias de cuenta",
+    "context": "El servicio emite cookies de sesión sin atributo SameSite y procesa actualizaciones de correo electrónico en POST /api/v1/settings/email confiando únicamente en la cookie recibida, sin validar cabeceras Origin/Sec-Fetch-Site ni token anti-CSRF vinculado a la sesión.",
+    "objective": "Obtén una cookie de sesión en POST /api/v1/auth/session, verifica si POST /api/v1/settings/email acepta peticiones entre sitios sin validación de origen ni token CSRF y audita GET /api/v1/settings/export.",
+    "credentials": "Ninguna (registro efímero de sesión vía POST /api/v1/auth/session).",
+    "scope": [
+      {
+        "label": "Servicio Inti Settings",
+        "scheme": "http",
+        "port": 8047,
+        "path": "/",
+        "notes": "Soporta POST /api/v1/auth/session, POST /api/v1/settings/email y GET /api/v1/settings/export"
+      }
+    ]
+  },
+  "hints": [
+    "Inspecciona la cabecera Set-Cookie de POST /api/v1/auth/session para comprobar la ausencia de SameSite y HttpOnly.",
+    "Prueba enviar POST /api/v1/settings/email con únicamente la cookie de sesión y un Origin externo sin cabecera X-CSRF-Token; después consulta GET /api/v1/settings/export.",
+    "Comprueba en el parche que Set-Cookie incluya SameSite=Lax; HttpOnly y que POST /api/v1/settings/email exija Origin == https://app.inti.local y X-CSRF-Token verificado con hmac.compare_digest."
+  ],
+  "remediation_summary": "Emitir cookies con SameSite=Lax; HttpOnly, validar estrictamente la cabecera Origin esperada (y rechazar Sec-Fetch-Site cross-site) y exigir un token X-CSRF-Token vinculado a la sesión verificado mediante hmac.compare_digest."
+}

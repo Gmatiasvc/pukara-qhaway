@@ -1,0 +1,42 @@
+{
+  "id": "lab-64-double-free-prevention",
+  "number": "64",
+  "slug": "double-free-prevention",
+  "title": "Prevención de Liberaciones Duplicadas",
+  "book": 3,
+  "chapter": "XIII",
+  "chapter_name": "Integridad del Montículo Dinámico (Ukhupi)",
+  "module": "Prevención de Liberaciones Duplicadas",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": [
+    "Python 3.12",
+    "Chunk Freelist Pool",
+    "State Machine Guard"
+  ],
+  "default_flag": "PQ{pq_demo_64_double_free_prevention}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Metadato reservado expuesto en POST /api/v1/pool/inspect cuando un bloque aparece aliasado tras múltiples inserciones en la lista libre.",
+  "briefing": {
+    "client": "Wari ChunkPool",
+    "sector": "Asignación de bloques en lista libre (freelist)",
+    "context": "El gestor de lista libre acepta liberaciones repetidas sobre un mismo identificador de bloque sin comprobar su estado previo, produciendo entradas duplicadas en la lista libre y alias entre asignaciones subsecuentes.",
+    "objective": "Audita POST /api/v1/pool/alloc, POST /api/v1/pool/free y POST /api/v1/pool/inspect para evaluar la integridad de la lista libre frente a liberaciones duplicadas o bloques no asignados.",
+    "credentials": "Ninguna (API de diagnóstico del pool de bloques).",
+    "scope": [
+      {
+        "label": "Wari ChunkPool API",
+        "scheme": "http",
+        "port": 8064,
+        "path": "/",
+        "notes": "Soporta GET /health, GET /, POST /api/v1/pool/alloc, POST /api/v1/pool/free y POST /api/v1/pool/inspect"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / para revisar el tamaño del pool y los endpoints disponibles.",
+    "Evalúa la consistencia de la lista libre cuando una misma referencia de bloque se devuelve al pool más de una vez antes de nuevas asignaciones.",
+    "En la versión endurecida, valida la transición entre los estados ALLOCATED, QUARANTINED y FREED bajo threading.Lock y el rechazo HTTP 409 Conflict ante liberaciones inválidas."
+  ],
+  "remediation_summary": "Mantener una máquina de estados estricta por bloque (ALLOCATED, QUARANTINED, FREED) protegida con threading.Lock, rechazar liberaciones duplicadas o de bloques no asignados con HTTP 409 Conflict y garantizar unicidad en la lista libre."
+}

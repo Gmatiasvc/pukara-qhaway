@@ -1,0 +1,38 @@
+{
+  "id": "lab-07-memory-hard-kdf",
+  "number": "07",
+  "slug": "memory-hard-kdf",
+  "title": "Derivación Resistente a Memoria y Tiempo Constante",
+  "book": 1,
+  "chapter": "II",
+  "chapter_name": "Autenticación Criptográfica (Rikch'ay)",
+  "module": "Derivación Resistente a Memoria",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": ["Python 3.12", "KDF Policy", "Constant-Time Auth"],
+  "default_flag": "PQ{pq_demo_07_non_constant_time_fast_kdf}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Endpoint `/api/v1/vault/recovery` accesible tras detectar la enumeración y la fuga de telemetría de comparación secuencial.",
+  "briefing": {
+    "client": "Wanka Vault Gateway",
+    "sector": "Bóveda de secretos de integración",
+    "context": "El servicio de recuperación de bóveda usa un hash MD5 de una sola ronda para contraseñas, responde distinto para usuarios existentes vs inexistentes y compara el código de recuperación carácter por carácter exponiendo telemetría de depuración en respuesta.",
+    "objective": "Audita la ruta de login para confirmar la enumeración de cuentas y observa en `/api/v1/vault/recovery` cómo las cabeceras diagnósticas filtran cuántos bytes iniciales del código de recuperación coincidieron (`X-Prefix-Matched`) hasta reconstruir el acceso y capturar la flag.",
+    "credentials": "Usuario conocido inicial: `operador_qa`.",
+    "scope": [
+      {
+        "label": "API Wanka Vault Gateway",
+        "scheme": "http",
+        "port": 8007,
+        "path": "/",
+        "notes": "Incluye `/api/v1/auth/login` y `/api/v1/vault/recovery`"
+      }
+    ]
+  },
+  "hints": [
+    "Envía `POST /api/v1/auth/login` con usuarios arbitrarios y con `operador_qa` o `vault_admin`: observa que el servidor responde distinto (`user_not_found` vs `bad_password`) y expone `X-KDF-Profile: md5-single-round`.",
+    "Consulta `POST /api/v1/vault/recovery` con `{\"username\": \"vault_admin\", \"code\": \"...\"}` y revisa la cabecera `X-Prefix-Matched` que revela el canal lateral de comparación no constante.",
+    "Verifica qué prefijo espera el código sintético corto (`PQ7-...`, formato de 6 caracteres hex tras `PQ7-`) o inspecciona `/api/v1/debug/recovery-policy` en modo desarrollo expuesto."
+  ],
+  "remediation_summary": "Aplicar derivación resistente a memoria (`scrypt` / `Argon2id`) con evaluación falsa (*dummy hash*) para usuarios inexistentes, unificar respuestas `401` genéricas, eliminar toda telemetría de coincidencia parcial y comparar secretos exclusivamente con `hmac.compare_digest`."
+}

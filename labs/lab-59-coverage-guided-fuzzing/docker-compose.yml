@@ -1,0 +1,17 @@
+services:
+  app:
+    build:
+      context: ./src
+    container_name: pq-lab-59-app
+    environment:
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_59_coverage_guided_fuzzing}}
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8059:8000"
+    networks:
+      - pq-net-59
+    restart: unless-stopped
+
+networks:
+  pq-net-59:
+    name: pq-net-59
+    driver: bridge

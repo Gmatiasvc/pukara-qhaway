@@ -1,0 +1,470 @@
+--- src/app.py	2026-12-17 22:04:57.723176831 -0500
++++ patch/app.py	2026-12-17 22:04:58.723196102 -0500
+@@ -1,12 +1,23 @@
+-"""Tambo Graph — escenario vulnerable GraphQL con introspección abierta, sin límites AST ni RBAC."""
++"""Tambo Graph endurecido — sin introspección, profundidad MAX_DEPTH=3, MAX_COST=20 y RBAC por campo."""
+ 
++import base64
+ from dataclasses import dataclass
++import hashlib
++import hmac
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ import json
+ import os
++import time
+ 
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_32_graphql_complexity_bounds}")
+ MAX_BODY_BYTES = 32768
++MAX_TOKENS = 200
++MAX_DEPTH = 3
++MAX_COST = 20
++HMAC_KEY = os.environ.get("TAMBO_GRAPH_HMAC_KEY", "pq_demo_32_tambo_graph_hmac_2026").encode("utf-8")
++
++USERS = {
++    "analista": ("pq_demo_32_analista_pass", "viewer"),
++}
+ 
+ TEAMS = [
+     {"id": "team-1", "name": "Plataforma Andina", "member_ids": ["m-1", "m-2"]},
+@@ -19,30 +30,38 @@
+     "m-3": {"id": "m-3", "name": "Camila Paredes", "role": "lead", "team_id": "team-2"},
+ }
+ 
+-SCHEMA_TYPES = [
+-    {
+-        "name": "Query",
+-        "fields": [
+-            {"name": "teams"},
+-            {"name": "team"},
+-            {"name": "members"},
+-            {"name": "serviceVersion"},
+-            {"name": "internalConfig"},
+-        ],
++SCHEMA_FIELDS: dict[str, dict[str, tuple[str | None, int]]] = {
++    "Query": {
++        "teams": ("Team", 3),
++        "team": ("Team", 2),
++        "members": ("Member", 3),
++        "serviceVersion": (None, 1),
++        "internalConfig": ("InternalConfig", 2),
+     },
+-    {
+-        "name": "Team",
+-        "fields": [{"name": "id"}, {"name": "name"}, {"name": "members"}],
++    "Team": {
++        "id": (None, 1),
++        "name": (None, 1),
++        "members": ("Member", 3),
+     },
+-    {
+-        "name": "Member",
+-        "fields": [{"name": "id"}, {"name": "name"}, {"name": "role"}, {"name": "team"}],
++    "Member": {
++        "id": (None, 1),
++        "name": (None, 1),
++        "role": (None, 1),
++        "team": ("Team", 2),
+     },
+-    {
+-        "name": "InternalConfig",
+-        "fields": [{"name": "apiKey"}, {"name": "vaultEnv"}, {"name": "rotationDays"}],
++    "InternalConfig": {
++        "apiKey": (None, 1),
++        "vaultEnv": (None, 1),
++        "rotationDays": (None, 1),
+     },
+-]
++}
++
++FIELD_WEIGHTS = {
++    "teams": 3,
++    "members": 3,
++    "team": 2,
++    "internalConfig": 2,
++}
+ 
+ 
+ class GraphQLSyntaxError(ValueError):
+@@ -57,6 +76,44 @@
+     children: list["FieldNode"]
+ 
+ 
++def issue_session_token(subject: str, role: str = "viewer", ttl_seconds: int = 600) -> str:
++    payload = {"sub": subject, "role": role, "exp": int(time.time()) + ttl_seconds}
++    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
++    b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
++    sig = hmac.new(HMAC_KEY, b64.encode("ascii"), hashlib.sha256).hexdigest()
++    return f"{b64}.{sig}"
++
++
++def verify_session_token(token: str, now: int | None = None) -> dict | None:
++    if not isinstance(token, str) or token.count(".") != 1:
++        return None
++    b64, sig = token.split(".", 1)
++    expected = hmac.new(HMAC_KEY, b64.encode("ascii"), hashlib.sha256).hexdigest()
++    if not hmac.compare_digest(expected, sig):
++        return None
++    try:
++        padded = b64 + "=" * (-len(b64) % 4)
++        claims = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
++    except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
++        return None
++    if not isinstance(claims, dict):
++        return None
++    exp = claims.get("exp")
++    role = claims.get("role")
++    sub = claims.get("sub")
++    ts = int(time.time()) if now is None else now
++    if (
++        not isinstance(sub, str)
++        or not sub
++        or role not in ("viewer", "admin")
++        or not isinstance(exp, int)
++        or isinstance(exp, bool)
++        or exp <= ts
++    ):
++        return None
++    return claims
++
++
+ def tokenize_graphql(query: str) -> list[tuple[str, str]]:
+     tokens: list[tuple[str, str]] = []
+     i = 0
+@@ -80,8 +137,7 @@
+             }[ch]
+             tokens.append((kind, ch))
+             i += 1
+-            continue
+-        if ch == '"':
++        elif ch == '"':
+             i += 1
+             chars: list[str] = []
+             closed = False
+@@ -104,8 +160,7 @@
+             if not closed:
+                 raise GraphQLSyntaxError("unterminated_string")
+             tokens.append(("STRING", "".join(chars)))
+-            continue
+-        if ch == "-" or ch.isdigit():
++        elif ch == "-" or ch.isdigit():
+             start = i
+             if ch == "-":
+                 i += 1
+@@ -120,18 +175,20 @@
+                 while i < n and query[i].isdigit():
+                     i += 1
+             tokens.append(("NUMBER", query[start:i]))
+-            continue
+-        if ch.isalpha() or ch == "_":
++        elif ch.isalpha() or ch == "_":
+             start = i
+             while i < n and (query[i].isalnum() or query[i] == "_"):
+                 i += 1
+             tokens.append(("NAME", query[start:i]))
+-            continue
+-        raise GraphQLSyntaxError(f"unexpected_character:{ch}")
++        else:
++            raise GraphQLSyntaxError(f"unexpected_character:{ch}")
++
++        if len(tokens) > MAX_TOKENS:
++            raise GraphQLSyntaxError("max_tokens_exceeded")
+     return tokens
+ 
+ 
+-def parse_graphql(query: str, max_parse_depth: int = 50) -> list[FieldNode]:
++def parse_graphql(query: str) -> list[FieldNode]:
+     tokens = tokenize_graphql(query)
+     if not tokens:
+         raise GraphQLSyntaxError("empty_query")
+@@ -155,7 +212,7 @@
+         return tok[1]
+ 
+     def parse_selection_set(depth: int) -> list[FieldNode]:
+-        if depth > max_parse_depth:
++        if depth > MAX_DEPTH + 10:
+             raise GraphQLSyntaxError("parser_depth_exceeded")
+         expect("LBRACE")
+         fields: list[FieldNode] = []
+@@ -217,6 +274,84 @@
+     return root_fields
+ 
+ 
++def compute_depth(nodes: list[FieldNode]) -> int:
++    if not nodes:
++        return 0
++    return 1 + max(compute_depth(n.children) for n in nodes)
++
++
++def compute_cost(nodes: list[FieldNode]) -> int:
++    return sum(FIELD_WEIGHTS.get(n.name, 1) + compute_cost(n.children) for n in nodes)
++
++
++def contains_introspection(nodes: list[FieldNode]) -> bool:
++    for node in nodes:
++        if node.name.startswith("__") or contains_introspection(node.children):
++            return True
++    return False
++
++
++def validate_schema_nodes(nodes: list[FieldNode], parent_type: str = "Query") -> str | None:
++    allowed = SCHEMA_FIELDS.get(parent_type, {})
++    for node in nodes:
++        if node.name not in allowed:
++            return f"unknown_field:{parent_type}.{node.name}"
++        child_type, _ = allowed[node.name]
++        if child_type is not None:
++            if not node.children:
++                return f"missing_subselection:{node.name}"
++            err = validate_schema_nodes(node.children, child_type)
++            if err:
++                return err
++        elif node.children:
++            return f"scalar_cannot_have_subselection:{node.name}"
++    return None
++
++
++def validate_graphql_ast(nodes: list[FieldNode], role: str) -> tuple[int, dict | None]:
++    """Valida introspección, esquema, profundidad MAX_DEPTH, coste MAX_COST y RBAC por campo."""
++    if contains_introspection(nodes):
++        return 400, {"errors": [{"message": "Introspection is disabled", "code": "introspection_disabled"}]}
++
++    schema_err = validate_schema_nodes(nodes)
++    if schema_err:
++        return 400, {"errors": [{"message": schema_err, "code": "invalid_schema_query"}]}
++
++    depth = compute_depth(nodes)
++    if depth > MAX_DEPTH:
++        return 400, {
++            "errors": [
++                {
++                    "message": f"Query depth {depth} exceeds MAX_DEPTH ({MAX_DEPTH})",
++                    "code": "max_depth_exceeded",
++                }
++            ]
++        }
++
++    cost = compute_cost(nodes)
++    if cost > MAX_COST:
++        return 400, {
++            "errors": [
++                {
++                    "message": f"Query cost {cost} exceeds MAX_COST ({MAX_COST})",
++                    "code": "max_cost_exceeded",
++                }
++            ]
++        }
++
++    if any(n.name == "internalConfig" for n in nodes) and role != "admin":
++        return 403, {
++            "errors": [
++                {
++                    "message": "Forbidden: admin role required for field 'internalConfig'",
++                    "code": "forbidden_field",
++                }
++            ]
++        }
++
++    return 200, None
++
++
+ def _team_by_id(team_id: str) -> dict | None:
+     return next((t for t in TEAMS if t["id"] == team_id), None)
+ 
+@@ -231,10 +366,6 @@
+             out[key] = team["name"]
+         elif child.name == "members":
+             out[key] = [_resolve_member(MEMBERS[mid], child.children) for mid in team["member_ids"]]
+-        elif child.name == "__typename":
+-            out[key] = "Team"
+-        else:
+-            out[key] = None
+     return out
+ 
+ 
+@@ -251,52 +382,14 @@
+         elif child.name == "team":
+             team = _team_by_id(member["team_id"])
+             out[key] = _resolve_team(team, child.children) if team else None
+-        elif child.name == "__typename":
+-            out[key] = "Member"
+-        else:
+-            out[key] = None
+     return out
+ 
+ 
+-def _resolve_schema_types(children: list[FieldNode]) -> list[dict]:
+-    res: list[dict] = []
+-    for t in SCHEMA_TYPES:
+-        item: dict[str, object] = {}
+-        for child in children:
+-            key = child.alias or child.name
+-            if child.name == "name":
+-                item[key] = t["name"]
+-            elif child.name == "fields":
+-                item[key] = [
+-                    {(fc.alias or fc.name): f.get(fc.name) for fc in child.children}
+-                    for f in t["fields"]
+-                ]
+-            else:
+-                item[key] = None
+-        res.append(item)
+-    return res
+-
++def execute_query_strict(nodes: list[FieldNode], role: str) -> tuple[int, dict]:
++    status, err = validate_graphql_ast(nodes, role)
++    if err is not None:
++        return status, err
+ 
+-def _resolve_introspection_type(type_obj: dict | None, children: list[FieldNode]) -> dict | None:
+-    if type_obj is None:
+-        return None
+-    out: dict[str, object] = {}
+-    for child in children:
+-        key = child.alias or child.name
+-        if child.name == "name":
+-            out[key] = type_obj["name"]
+-        elif child.name == "fields":
+-            out[key] = [
+-                {(fc.alias or fc.name): f.get(fc.name) for fc in child.children}
+-                for f in type_obj["fields"]
+-            ]
+-        else:
+-            out[key] = None
+-    return out
+-
+-
+-def execute_query_vulnerable(nodes: list[FieldNode]) -> dict:
+-    """Resuelve consultas GraphQL sin límite de profundidad, alias ni RBAC."""
+     data: dict[str, object] = {}
+     for node in nodes:
+         key = node.alias or node.name
+@@ -309,37 +402,18 @@
+         elif node.name == "members":
+             data[key] = [_resolve_member(m, node.children) for m in MEMBERS.values()]
+         elif node.name == "serviceVersion":
+-            data[key] = "tambo-graph/1.4.2"
++            data[key] = "tambo-graph/1.4.2-hardened"
+         elif node.name == "internalConfig":
+-            # Defecto: expone configuración administrativa y FLAG sin verificar rol de sesión
+-            cfg = {"apiKey": FLAG, "vaultEnv": "prod-internal", "rotationDays": 365}
+-            data[key] = {
+-                (c.alias or c.name): ("InternalConfig" if c.name == "__typename" else cfg.get(c.name))
+-                for c in node.children
++            cfg = {
++                "apiKey": "pq_demo_32_tambo_rotated_admin_secret",
++                "vaultEnv": "prod-hardened",
++                "rotationDays": 30,
+             }
+-        elif node.name == "__schema":
+-            schema_out: dict[str, object] = {}
+-            for child in node.children:
+-                ckey = child.alias or child.name
+-                if child.name == "queryType":
+-                    schema_out[ckey] = {(qc.alias or qc.name): "Query" for qc in child.children}
+-                elif child.name == "types":
+-                    schema_out[ckey] = _resolve_schema_types(child.children)
+-                else:
+-                    schema_out[ckey] = None
+-            data[key] = schema_out
+-        elif node.name == "__type":
+-            tname = str(node.args.get("name", ""))
+-            found = next((t for t in SCHEMA_TYPES if t["name"] == tname), None)
+-            data[key] = _resolve_introspection_type(found, node.children)
+-        elif node.name == "__typename":
+-            data[key] = "Query"
+-        else:
+-            data[key] = None
+-    return data
++            data[key] = {(c.alias or c.name): cfg[c.name] for c in node.children}
++    return 200, {"data": data}
+ 
+ 
+-class TamboGraphHandler(BaseHTTPRequestHandler):
++class PatchedTamboGraphHandler(BaseHTTPRequestHandler):
+     def log_message(self, format: str, *args) -> None:  # noqa: A002
+         return
+ 
+@@ -362,9 +436,24 @@
+         except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+             return None
+ 
++    def _session_role(self) -> str:
++        auth = self.headers.get("Authorization", "")
++        if not auth.startswith("Bearer "):
++            return "anonymous"
++        claims = verify_session_token(auth.removeprefix("Bearer ").strip())
++        return str(claims["role"]) if claims else "anonymous"
++
+     def do_GET(self) -> None:  # noqa: N802
+         if self.path == "/health":
+-            self._json(200, {"status": "ok", "graphql_policy": "unbounded-introspection-open"})
++            self._json(
++                200,
++                {
++                    "status": "ok",
++                    "graphql_policy": "bounded-ast-no-introspection",
++                    "max_depth": MAX_DEPTH,
++                    "max_cost": MAX_COST,
++                },
++            )
+             return
+         if self.path == "/":
+             self._json(
+@@ -372,33 +461,52 @@
+                 {
+                     "service": "tambo-graph",
+                     "endpoint": "/graphql",
+-                    "sample_query": "{ teams { id name members { id name } } }",
++                    "limits": {"max_depth": MAX_DEPTH, "max_cost": MAX_COST},
+                 },
+             )
+             return
+         self._json(404, {"error": "not_found"})
+ 
+     def do_POST(self) -> None:  # noqa: N802
++        if self.path == "/api/v1/auth/token":
++            body = self._read_json()
++            if body is None:
++                self._json(400, {"error": "invalid_json_object"})
++                return
++            username = body.get("username")
++            password = body.get("password")
++            if not isinstance(username, str) or not isinstance(password, str):
++                self._json(400, {"error": "invalid_credentials_type"})
++                return
++            user = USERS.get(username)
++            expected = user[0] if user else "pq_demo_32_dummy_secret"
++            if not hmac.compare_digest(expected.encode("utf-8"), password.encode("utf-8")) or user is None:
++                self._json(401, {"error": "invalid_credentials"})
++                return
++            self._json(200, {"token": issue_session_token(username, user[1]), "role": user[1]})
++            return
++
+         if self.path != "/graphql":
+             self._json(404, {"error": "not_found"})
+             return
+ 
+         body = self._read_json()
+         if body is None or not isinstance(body.get("query"), str):
+-            self._json(400, {"errors": [{"message": "invalid_graphql_request"}]})
++            self._json(400, {"errors": [{"message": "invalid_graphql_request", "code": "bad_request"}]})
+             return
+ 
+         try:
+             ast = parse_graphql(body["query"])
+         except GraphQLSyntaxError as exc:
+-            self._json(400, {"errors": [{"message": str(exc)}]})
++            self._json(400, {"errors": [{"message": str(exc), "code": "syntax_error"}]})
+             return
+ 
+-        self._json(200, {"data": execute_query_vulnerable(ast)})
++        status, response = execute_query_strict(ast, self._session_role())
++        self._json(status, response)
+ 
+ 
+ def main() -> None:
+-    ThreadingHTTPServer(("0.0.0.0", 8000), TamboGraphHandler).serve_forever()
++    ThreadingHTTPServer(("0.0.0.0", 8000), PatchedTamboGraphHandler).serve_forever()
+ 
+ 
+ if __name__ == "__main__":

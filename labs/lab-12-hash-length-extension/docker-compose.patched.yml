@@ -1,0 +1,17 @@
+services:
+  signer:
+    build:
+      context: ./src
+    container_name: pq-lab-12-signer
+    volumes:
+      - ./patch/app.py:/app/app.py:ro
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8012:8000"
+    networks:
+      - pq-net-12
+    restart: unless-stopped
+
+networks:
+  pq-net-12:
+    name: pq-net-12
+    driver: bridge

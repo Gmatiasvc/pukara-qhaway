@@ -1,0 +1,42 @@
+{
+  "id": "lab-81-cloud-iam-imdsv2",
+  "number": "81",
+  "slug": "cloud-iam-imdsv2",
+  "title": "Control de Identidad IAM y Metadatos",
+  "book": 3,
+  "chapter": "XVII",
+  "chapter_name": "Infraestructura Nativa de Nube (Phuyu)",
+  "module": "Control de Identidad IAM y Metadatos",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": [
+    "Python 3.12",
+    "Cloud IMDSv2",
+    "IAM Least Privilege"
+  ],
+  "default_flag": "PQ{pq_demo_81_cloud_iam_imdsv2}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Credencial administrativa IAM expuesta en GET /latest/meta-data/iam/credentials cuando el servicio de metadatos opera en modo IMDSv1 sin token de sesión.",
+  "briefing": {
+    "client": "Phuyu MetadataIAM",
+    "sector": "Plano de metadatos de instancia y emisión de credenciales IAM en nube",
+    "context": "El servicio de metadatos responde directamente a peticiones GET sin requerir sesión IMDSv2 y asigna una política IAM con comodines administrativos globales.",
+    "objective": "Audita PUT /latest/api/token y GET /latest/meta-data/iam/credentials para verificar la exigencia de sesión IMDSv2 con TTL acotado (1..21600 s), bloqueo de saltos proxy (X-Forwarded-For) y política IAM de mínimo privilegio sin comodines.",
+    "credentials": "Ninguna en el escenario base; la versión endurecida exige token HMAC emitido por PUT /latest/api/token.",
+    "scope": [
+      {
+        "label": "Phuyu MetadataIAM API",
+        "scheme": "http",
+        "port": 8081,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health, PUT /latest/api/token y GET /latest/meta-data/iam/credentials"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / y GET /health para inspeccionar el modo activo del servicio de metadatos.",
+    "Evalúa GET /latest/meta-data/iam/credentials sin token de sesión en el escenario base y verifica qué políticas retorna.",
+    "Comprueba en el parche que PUT /latest/api/token valide TTL en 1..21600, rechace X-Forwarded-For con 403 y emita un token HMAC necesario para obtener un rol sin comodines."
+  ],
+  "remediation_summary": "Exigir protocolo IMDSv2 de dos fases mediante PUT /latest/api/token con TTL acotado entre 1 y 21600 segundos, rechazar cabeceras proxy como X-Forwarded-For con HTTP 403, verificar token HMAC temporal en GET y restringir la política IAM a acciones y recursos explícitos sin comodines."
+}

@@ -1,0 +1,17 @@
+services:
+  api:
+    build:
+      context: ./src
+    container_name: pq-lab-04-api
+    environment:
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_04_excessive_data_exposure_orm}}
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8004:8000"
+    networks:
+      - pq-net-04
+    restart: unless-stopped
+
+networks:
+  pq-net-04:
+    name: pq-net-04
+    driver: bridge

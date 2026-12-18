@@ -1,0 +1,144 @@
+--- src/app.py	2026-12-17 22:31:59.723879834 -0500
++++ patch/app.py	2026-12-17 22:32:00.723914397 -0500
+@@ -1,56 +1,68 @@
+-"""Andes CapGate — escenario base que admite capacidades amplias y lectura de bóveda."""
++"""Andes CapGate endurecido — mínimo privilegio (CAP_NET_BIND_SERVICE), no_new_privs y uid >= 1000."""
+ 
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ import json
+-import os
++import re
+ 
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_69_linux_capabilities_partitioning}")
+-ROOT_EQUIV_CAPS = {"CAP_SYS_ADMIN", "CAP_DAC_OVERRIDE", "CAP_DAC_READ_SEARCH", "CAP_SETUID"}
++ALLOWED_CAPABILITIES = {"CAP_NET_BIND_SERVICE"}
++MIN_NON_ROOT_UID = 1000
++SERVICE_NAME_RE = re.compile(r"^[a-zA-Z0-9._-]{1,64}$")
+ 
+ 
+-def admit_service_insecure(payload: dict) -> dict[str, object]:
+-    """Admite perfiles de demonio con capacidades amplias sin imponer no_new_privs ni uid >= 1000."""
++class CapabilityPolicyError(PermissionError):
++    """Perfil de capacidades POSIX fuera de los límites de mínimo privilegio."""
++
++
++def admit_service_secure(payload: dict) -> dict[str, object]:
++    """Admite el servicio solo si cumple mínimo privilegio, no_new_privs y uid >= 1000."""
+     service_name = payload.get("service_name", "andes-edge-daemon")
+-    if not isinstance(service_name, str) or not service_name.strip():
++    if not isinstance(service_name, str) or not SERVICE_NAME_RE.fullmatch(service_name.strip()):
+         raise ValueError("invalid_service_name")
++    service_name = service_name.strip()
+ 
+-    uid = payload.get("uid", 0)
++    if "uid" not in payload:
++        raise ValueError("missing_uid")
++    uid = payload["uid"]
+     if not isinstance(uid, int) or isinstance(uid, bool) or uid < 0:
+         raise ValueError("invalid_uid")
+ 
+-    raw_caps = payload.get("capabilities", [])
++    raw_caps = payload.get("capabilities")
+     if not isinstance(raw_caps, list) or not all(isinstance(c, str) and c.strip() for c in raw_caps):
+         raise ValueError("invalid_capabilities")
+-    caps = sorted({c.strip().upper() for c in raw_caps})
++    cap_set = {c.strip().upper() for c in raw_caps}
+ 
+-    no_new_privs = payload.get("no_new_privs", False)
+-    if not isinstance(no_new_privs, bool):
++    no_new_privs = payload.get("no_new_privs")
++    if type(no_new_privs) is not bool:
++        if no_new_privs is None:
++            raise CapabilityPolicyError("no_new_privs_required")
+         raise ValueError("invalid_no_new_privs")
+ 
+     read_vault = payload.get("read_vault", False)
+-    if not isinstance(read_vault, bool):
++    if type(read_vault) is not bool:
+         raise ValueError("invalid_read_vault")
+ 
+-    # Defecto: admite capacidades equivalentes a root y permite lectura directa de la bóveda local
+-    has_broad_caps = bool(set(caps) & ROOT_EQUIV_CAPS) or uid == 0
+-    vault_exposed = has_broad_caps and (read_vault or bool(set(caps) & {"CAP_SYS_ADMIN", "CAP_DAC_OVERRIDE"}))
++    if uid < MIN_NON_ROOT_UID:
++        raise CapabilityPolicyError("non_root_uid_required")
++    if no_new_privs is not True:
++        raise CapabilityPolicyError("no_new_privs_required")
++    if not cap_set.issubset(ALLOWED_CAPABILITIES):
++        disallowed = sorted(cap_set - ALLOWED_CAPABILITIES)
++        raise CapabilityPolicyError(f"excessive_capabilities_forbidden:{','.join(disallowed)}")
++    if read_vault:
++        raise CapabilityPolicyError("direct_vault_access_forbidden")
+ 
+-    result: dict[str, object] = {
++    return {
+         "admitted": True,
+-        "service_name": service_name.strip(),
++        "service_name": service_name,
+         "uid": uid,
+-        "capabilities": caps,
+-        "no_new_privs": no_new_privs,
+-        "vault_access": vault_exposed,
+-        "admission_mode": "permissive-root-eq-caps",
++        "capabilities": sorted(cap_set),
++        "no_new_privs": True,
++        "vault_access": False,
++        "admission_mode": "least-privilege-cap-gate",
+     }
+-    if vault_exposed:
+-        result["vault_path"] = "/etc/andes/vault.key"
+-        result["vault_secret"] = FLAG
+-    return result
+ 
+ 
+-class CapGateHandler(BaseHTTPRequestHandler):
++class PatchedCapGateHandler(BaseHTTPRequestHandler):
+     def log_message(self, format: str, *args) -> None:  # noqa: A002
+         return
+ 
+@@ -73,7 +85,7 @@
+ 
+     def do_GET(self) -> None:  # noqa: N802
+         if self.path == "/health":
+-            self._json(200, {"status": "ok", "service": "andes-capgate", "admission_mode": "permissive-root-eq-caps"})
++            self._json(200, {"status": "ok", "service": "andes-capgate", "admission_mode": "least-privilege-cap-gate"})
+             return
+         if self.path == "/":
+             self._json(
+@@ -81,12 +93,9 @@
+                 {
+                     "service": "andes-capgate",
+                     "endpoints": ["/health", "/api/v1/service/admit"],
+-                    "sample_payload": {
+-                        "service_name": "andes-edge-daemon",
+-                        "uid": 1000,
+-                        "capabilities": ["CAP_NET_BIND_SERVICE"],
+-                        "no_new_privs": True,
+-                    },
++                    "allowed_capabilities": sorted(ALLOWED_CAPABILITIES),
++                    "require_no_new_privs": True,
++                    "min_uid": MIN_NON_ROOT_UID,
+                 },
+             )
+             return
+@@ -101,7 +110,10 @@
+             self._json(400, {"error": "invalid_json"})
+             return
+         try:
+-            result = admit_service_insecure(body)
++            result = admit_service_secure(body)
++        except CapabilityPolicyError as exc:
++            self._json(403, {"error": str(exc)})
++            return
+         except ValueError as exc:
+             self._json(400, {"error": str(exc)})
+             return
+@@ -109,7 +121,7 @@
+ 
+ 
+ def main() -> None:
+-    ThreadingHTTPServer(("0.0.0.0", 8000), CapGateHandler).serve_forever()
++    ThreadingHTTPServer(("0.0.0.0", 8000), PatchedCapGateHandler).serve_forever()
+ 
+ 
+ if __name__ == "__main__":

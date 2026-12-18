@@ -1,0 +1,18 @@
+--- a/src/app.py
++++ b/patch/app.py
+@@ -11,10 +11,7 @@
+-def issue_sequential_sid() -> str:
+-    global NEXT_SEQ
+-    sid = f"SID-{NEXT_SEQ:07d}"
+-    ...
++def cookie_header_for(sid: str) -> str:
++    return f"__Host-sid={sid}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age={SESSION_TTL}"
+@@ -59,6 +65,9 @@
+-            existing_sid = parse_sid_cookie(...)
+-            sid = existing_sid or issue_sequential_sid()
+-            SESSIONS[sid] = {"user": "analista", "role": "user"}
++            old_sid = parse_host_sid(self.headers.get("Cookie", ""))
++            if old_sid:
++                SESSIONS.pop(old_sid, None)
++            new_sid = secrets.token_urlsafe(32)
++            SESSIONS[new_sid] = {"user": "analista", "role": "user", "expires_at": time.time() + SESSION_TTL}

@@ -1,0 +1,42 @@
+{
+  "id": "lab-78-wireguard-tunnel-policy",
+  "number": "78",
+  "slug": "wireguard-tunnel-policy",
+  "title": "Túneles Criptográficos con WireGuard",
+  "book": 3,
+  "chapter": "XVI",
+  "chapter_name": "Protocolos de Red Perimetrales (T'inkiy)",
+  "module": "Túneles Criptográficos con WireGuard",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": [
+    "Python 3.12",
+    "WireGuard VPN",
+    "ipaddress Cryptokey Routing"
+  ],
+  "default_flag": "PQ{pq_demo_78_wireguard_tunnel_policy}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Secreto de ruta interna expuesto en POST /api/v1/wg/admit cuando el concentrador admite pares no registrados o prefijos amplios como 0.0.0.0/0.",
+  "briefing": {
+    "client": "Andes TunnelGate",
+    "sector": "Concentrador VPN perimetral basado en enrutamiento por clave criptográfica",
+    "context": "El servicio evalúa descriptores de pares WireGuard sin restringir claves públicas contra una lista fija ni acotar las rutas permitidas, habilitando el envío de tráfico arbitrario hacia la red interna.",
+    "objective": "Audita POST /api/v1/wg/admit para verificar si el controlador valida peer_pubkey contra PEER_ALLOWLIST, rechaza 0.0.0.0/0 y rutas solapadas con ipaddress.ip_network y exige que source_ip pertenezca a allowed_ips.",
+    "credentials": "Ninguna en el escenario base; el plano endurecido admite exclusivamente claves públicas fijadas en PEER_ALLOWLIST con subredes específicas.",
+    "scope": [
+      {
+        "label": "Andes TunnelGate API",
+        "scheme": "http",
+        "port": 8078,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health y POST /api/v1/wg/admit"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / para revisar los pares declarados, sus subredes asignadas y la política de admisión.",
+    "Evalúa POST /api/v1/wg/admit enviando {\"peer_pubkey\": \"<conceptual_placeholder>\", \"allowed_ips\": [\"<conceptual_placeholder>\"], \"source_ip\": \"<conceptual_placeholder>\"} para comprobar si acepta pares externos o prefijos sin restricción.",
+    "Verifica en el parche el rechazo 403 ante claves fuera de PEER_ALLOWLIST, prefijos 0.0.0.0/0, rutas solapadas y source_ip fuera de allowed_ips."
+  ],
+  "remediation_summary": "Verificar peer_pubkey contra PEER_ALLOWLIST con comparación constante, validar subredes específicas y disjuntas con ipaddress.ip_network rechazando 0.0.0.0/0 o solapamientos y confirmar que source_ip pertenezca a las rutas allowed_ips del par."
+}

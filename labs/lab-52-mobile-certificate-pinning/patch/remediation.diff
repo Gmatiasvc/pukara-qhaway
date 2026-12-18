@@ -1,0 +1,168 @@
+--- src/app.py	2026-12-17 22:23:25.724549901 -0500
++++ patch/app.py	2026-12-17 22:23:26.724569202 -0500
+@@ -1,22 +1,19 @@
+-"""Pukara PinGuard — escenario base sin fijación SPKI (acepta cualquier CA del dispositivo)."""
++"""Pukara PinGuard endurecido — fijación estricta SPKI (primario + respaldo) en tiempo constante."""
+ 
+ import base64
+ import hashlib
++import hmac
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ import json
+-import os
+ import time
+ 
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_52_mobile_certificate_pinning}")
+ TARGET_HOST = "api.pukara.local"
+ 
+ PRIMARY_SPKI_PIN = base64.b64encode(hashlib.sha256(b"pukara-api-spki-primary-2026").digest()).decode("ascii")
+ BACKUP_SPKI_PIN = base64.b64encode(hashlib.sha256(b"pukara-api-spki-backup-2026").digest()).decode("ascii")
++CORPORATE_SPKI_PINS = frozenset({PRIMARY_SPKI_PIN, BACKUP_SPKI_PIN})
+ 
+-DEVICE_TRUST_ANCHORS = {
+-    "Pukara Corporate Root CA": "system",
+-    "Device User Proxy CA": "user",
+-}
++SYSTEM_TRUST_ANCHORS = frozenset({"Pukara Corporate Root CA"})
+ 
+ 
+ def build_cert_chain(
+@@ -27,7 +24,7 @@
+     subject: str = TARGET_HOST,
+     ttl_seconds: int = 86400,
+ ) -> list[dict]:
+-    """Construye una cadena simulada [leaf, root] para evaluación en Pukara PinGuard."""
++    """Construye una cadena de certificados simulada para validación estricta de pinning."""
+     not_after = int(time.time()) + ttl_seconds
+     return [
+         {
+@@ -48,11 +45,17 @@
+     ]
+ 
+ 
+-def verify_device_chain_unpinned(chain: object, expected_host: str = TARGET_HOST) -> tuple[bool, str]:
+-    """Valida únicamente cadena y almacén del dispositivo sin comprobar el pin SPKI."""
++def verify_pinned_chain(
++    chain: object,
++    *,
++    expected_host: str = TARGET_HOST,
++    now: int | None = None,
++) -> tuple[bool, str]:
++    """Valida ancla del sistema, vigencia y coincidencia SPKI en tiempo constante."""
+     if not isinstance(chain, list) or len(chain) < 2 or not all(isinstance(c, dict) for c in chain):
+         return False, "incomplete_or_malformed_chain"
+-    now = int(time.time())
++
++    ts = int(time.time()) if now is None else now
+     leaf = chain[0]
+     if leaf.get("subject") != expected_host:
+         return False, "subject_mismatch"
+@@ -64,7 +67,7 @@
+             exp = int(cert.get("not_after", 0))
+         except (TypeError, ValueError):
+             return False, "invalid_expiry"
+-        if exp <= now:
++        if exp <= ts:
+             return False, "cert_expired"
+         if idx + 1 < len(chain):
+             if cert.get("issuer") != chain[idx + 1].get("subject"):
+@@ -73,14 +76,22 @@
+                 return False, "issuer_not_ca"
+ 
+     root = chain[-1]
+-    root_subject = str(root.get("subject", ""))
+-    if root_subject not in DEVICE_TRUST_ANCHORS:
+-        return False, "untrusted_device_anchor"
+-    # Defecto: acepta almacén de usuario y omite comparación de leaf["spki_sha256"] contra los pins
+-    return True, root_subject
++    if root.get("trust_store") != "system" or root.get("subject") not in SYSTEM_TRUST_ANCHORS:
++        return False, "untrusted_root_anchor"
++
++    presented_pin = leaf.get("spki_sha256")
++    if not isinstance(presented_pin, str) or not presented_pin:
++        return False, "missing_spki_pin"
+ 
++    matched_primary = hmac.compare_digest(presented_pin, PRIMARY_SPKI_PIN)
++    matched_backup = hmac.compare_digest(presented_pin, BACKUP_SPKI_PIN)
++    if not (matched_primary or matched_backup):
++        return False, "spki_pin_mismatch"
+ 
+-class PukaraPinGuardHandler(BaseHTTPRequestHandler):
++    return True, "primary" if matched_primary else "backup"
++
++
++class PatchedPukaraPinGuardHandler(BaseHTTPRequestHandler):
+     def log_message(self, format: str, *args) -> None:  # noqa: A002
+         return
+ 
+@@ -108,7 +119,8 @@
+                 {
+                     "status": "ok",
+                     "service": "pukara-pinguard",
+-                    "pinning_mode": "device-store-only-unpinned",
++                    "pinning_mode": "strict-spki-pinning",
++                    "pinning_enforced": True,
+                 },
+             )
+             return
+@@ -119,7 +131,8 @@
+                     "service": "pukara-pinguard",
+                     "target_host": TARGET_HOST,
+                     "endpoints": ["/health", "/api/v1/tls/pins", "/api/v1/tls/pin-verify"],
+-                    "pinning_enforced": False,
++                    "pinning_enforced": True,
++                    "allowed_trust_stores": ["system"],
+                 },
+             )
+             return
+@@ -130,10 +143,8 @@
+                     "host": TARGET_HOST,
+                     "primary_spki_pin": PRIMARY_SPKI_PIN,
+                     "backup_spki_pin": BACKUP_SPKI_PIN,
+-                    "accepted_trust_stores": sorted(set(DEVICE_TRUST_ANCHORS.values())),
+-                    "trusted_anchors": sorted(DEVICE_TRUST_ANCHORS.keys()),
+-                    "pinning_enforced": False,
+-                    "sample_corporate_chain": build_cert_chain(PRIMARY_SPKI_PIN),
++                    "accepted_trust_stores": ["system"],
++                    "pinning_enforced": True,
+                 },
+             )
+             return
+@@ -153,32 +164,26 @@
+             self._json(403, {"error": "unexpected_target_host"})
+             return
+ 
+-        chain = body.get("chain")
+-        ok, detail = verify_device_chain_unpinned(chain, host)
++        ok, detail = verify_pinned_chain(body.get("chain"), expected_host=host)
+         if not ok:
+             self._json(403, {"error": detail})
+             return
+ 
+-        leaf_pin = str(chain[0].get("spki_sha256", ""))
+         self._json(
+             200,
+             {
+                 "verified": True,
+                 "host": host,
+-                "pinning_enforced": False,
+-                "trust_anchor": detail,
+-                "presented_spki_sha256": leaf_pin,
++                "pinning_enforced": True,
++                "pin_matched": True,
++                "pin_slot": detail,
+                 "session_released": True,
+-                "telemetry": {
+-                    "channel": "mobile-tls",
+-                    "session_secret": FLAG,
+-                },
+             },
+         )
+ 
+ 
+ def main() -> None:
+-    ThreadingHTTPServer(("0.0.0.0", 8000), PukaraPinGuardHandler).serve_forever()
++    ThreadingHTTPServer(("0.0.0.0", 8000), PatchedPukaraPinGuardHandler).serve_forever()
+ 
+ 
+ if __name__ == "__main__":

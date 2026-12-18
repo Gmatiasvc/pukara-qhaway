@@ -1,0 +1,17 @@
+services:
+  session:
+    build:
+      context: ./src
+    container_name: pq-lab-10-session
+    environment:
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_10_predictable_sequential_sid}}
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8010:8000"
+    networks:
+      - pq-net-10
+    restart: unless-stopped
+
+networks:
+  pq-net-10:
+    name: pq-net-10
+    driver: bridge

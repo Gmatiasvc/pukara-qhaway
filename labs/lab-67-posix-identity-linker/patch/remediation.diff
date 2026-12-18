@@ -1,0 +1,187 @@
+--- src/app.py	2026-12-17 22:30:48.725358573 -0500
++++ patch/app.py	2026-12-17 22:30:49.725395054 -0500
+@@ -1,70 +1,111 @@
+-"""Pukara LinkerAudit — escenario base sin control AT_SECURE ni lista blanca de rutas."""
++"""Pukara LinkerAudit endurecido — invariante AT_SECURE y directorios root confiables."""
+ 
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ import json
+-import os
+ import posixpath
++import re
+ 
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_67_posix_identity_linker}")
+ TRUSTED_LIB_DIRS = {"/usr/lib/x86_64-linux-gnu", "/lib/x86_64-linux-gnu"}
++TRUSTED_DIR_OWNERS = {
++    "/usr/lib/x86_64-linux-gnu": "root",
++    "/lib/x86_64-linux-gnu": "root",
++}
++LIB_NAME_RE = re.compile(r"^[a-zA-Z0-9_.-]+\.so(?:\.[0-9]+)*$")
++
++
++class PolicyViolationError(PermissionError):
++    """Violación de invariante de seguridad del enlazador dinámico."""
+ 
+ 
+ def _is_valid_uid(value: object) -> bool:
+     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+ 
+ 
+-def resolve_linker_insecure(payload: dict) -> dict[str, object]:
+-    """Simula un cargador dinámico que omite AT_SECURE y resuelve rutas arbitrarias."""
+-    euid = payload.get("euid", 0)
+-    ruid = payload.get("ruid", 1000)
++def _validate_canonical_trusted_dir(raw_dir: str, dir_owner: str | None = None) -> str:
++    """Exige ruta absoluta canónica sin tokens dinámicos en TRUSTED_LIB_DIRS propiedad de root."""
++    if not raw_dir or "\x00" in raw_dir or "$" in raw_dir:
++        raise PolicyViolationError("non_canonical_or_dynamic_rpath")
++    if not raw_dir.startswith("/"):
++        raise PolicyViolationError("relative_rpath_forbidden")
++    if posixpath.normpath(raw_dir) != raw_dir:
++        raise PolicyViolationError("non_canonical_rpath")
++    if raw_dir not in TRUSTED_LIB_DIRS:
++        raise PolicyViolationError("untrusted_rpath_directory")
++    expected_owner = TRUSTED_DIR_OWNERS.get(raw_dir)
++    effective_owner = expected_owner if dir_owner is None else dir_owner
++    if expected_owner != "root" or effective_owner != "root":
++        raise PolicyViolationError("untrusted_dir_owner")
++    return raw_dir
++
++
++def resolve_linker_secure(payload: dict) -> dict[str, object]:
++    """Evalúa resolución de bibliotecas aplicando AT_SECURE = (euid != ruid)."""
++    if "euid" not in payload or "ruid" not in payload:
++        raise ValueError("missing_uid_fields")
++    euid = payload["euid"]
++    ruid = payload["ruid"]
+     if not _is_valid_uid(euid) or not _is_valid_uid(ruid):
+         raise ValueError("invalid_uid_values")
+ 
+     library = payload.get("library", "libaudit.so")
++    if not isinstance(library, str) or "\x00" in library or "/" in library or ".." in library:
++        raise ValueError("invalid_library_name")
++    library = library.strip()
++    if not LIB_NAME_RE.fullmatch(library):
++        raise ValueError("invalid_library_name")
++
+     ld_preload = payload.get("ld_preload", "")
+     rpath = payload.get("rpath", "")
+-    if not isinstance(library, str) or not library.strip():
+-        raise ValueError("invalid_library_name")
++    dir_owner = payload.get("dir_owner")
+     if ld_preload is None:
+         ld_preload = ""
+     if rpath is None:
+         rpath = ""
+     if not isinstance(ld_preload, str) or not isinstance(rpath, str):
+         raise ValueError("invalid_linker_env_type")
++    if dir_owner is not None and not isinstance(dir_owner, str):
++        raise ValueError("invalid_dir_owner_type")
+ 
+-    ld_preload = ld_preload.strip()
+-    rpath = rpath.strip()
+-
+-    # Defecto: con euid == 0 != ruid, no activa AT_SECURE y carga ld_preload o rpath arbitrario
+-    custom_override = False
+-    if ld_preload:
+-        resolved_path = ld_preload
+-        custom_override = True
+-    elif rpath:
+-        first_dir = rpath.split(":")[0].strip()
+-        resolved_path = posixpath.join(first_dir, library.strip())
+-        if first_dir not in TRUSTED_LIB_DIRS or not first_dir.startswith("/"):
+-            custom_override = True
++    at_secure = euid != ruid
++    ld_preload_clean = ld_preload.strip()
++    rpath_clean = rpath.strip()
++
++    if ld_preload_clean:
++        if at_secure:
++            raise PolicyViolationError("ld_preload_forbidden_under_at_secure")
++        if "\x00" in ld_preload_clean or "$" in ld_preload_clean or not ld_preload_clean.startswith("/"):
++            raise PolicyViolationError("non_canonical_ld_preload")
++        if posixpath.normpath(ld_preload_clean) != ld_preload_clean:
++            raise PolicyViolationError("non_canonical_ld_preload")
++        parent_dir = posixpath.dirname(ld_preload_clean)
++        _validate_canonical_trusted_dir(parent_dir, dir_owner)
++        base_lib = posixpath.basename(ld_preload_clean)
++        if not LIB_NAME_RE.fullmatch(base_lib):
++            raise ValueError("invalid_library_name")
++        resolved_path = ld_preload_clean
++        search_dirs = [parent_dir]
+     else:
+-        resolved_path = f"/usr/lib/x86_64-linux-gnu/{library.strip()}"
++        if rpath_clean:
++            segments = rpath_clean.split(":")
++            search_dirs = [_validate_canonical_trusted_dir(seg, dir_owner) for seg in segments]
++        else:
++            search_dirs = [_validate_canonical_trusted_dir("/usr/lib/x86_64-linux-gnu", dir_owner)]
++        resolved_path = f"{search_dirs[0]}/{library}"
+ 
+-    response: dict[str, object] = {
++    return {
+         "resolved": True,
+         "euid": euid,
+         "ruid": ruid,
+-        "at_secure": False,
+-        "library": library.strip(),
++        "at_secure": at_secure,
++        "library": library,
++        "search_dirs": search_dirs,
+         "resolved_path": resolved_path,
+-        "custom_override": custom_override,
+-        "mode": "unsecured-preload-rpath",
++        "trusted_owner": "root",
++        "mode": "at-secure-trusted-dirs",
+     }
+-    if euid == 0 and euid != ruid and custom_override:
+-        response["privileged_context"] = True
+-        response["runtime_secret"] = FLAG
+-    return response
+ 
+ 
+-class LinkerAuditHandler(BaseHTTPRequestHandler):
++class PatchedLinkerAuditHandler(BaseHTTPRequestHandler):
+     def log_message(self, format: str, *args) -> None:  # noqa: A002
+         return
+ 
+@@ -87,7 +128,7 @@
+ 
+     def do_GET(self) -> None:  # noqa: N802
+         if self.path == "/health":
+-            self._json(200, {"status": "ok", "service": "pukara-linker-audit", "linker_mode": "unsecured-preload-rpath"})
++            self._json(200, {"status": "ok", "service": "pukara-linker-audit", "linker_mode": "at-secure-trusted-dirs"})
+             return
+         if self.path == "/":
+             self._json(
+@@ -95,7 +136,8 @@
+                 {
+                     "service": "pukara-linker-audit",
+                     "endpoints": ["/health", "/api/v1/linker/resolve"],
+-                    "sample_payload": {"euid": 0, "ruid": 1000, "ld_preload": "", "rpath": "/usr/lib/x86_64-linux-gnu"},
++                    "trusted_lib_dirs": sorted(TRUSTED_LIB_DIRS),
++                    "at_secure_enforced": True,
+                 },
+             )
+             return
+@@ -110,7 +152,10 @@
+             self._json(400, {"error": "invalid_json"})
+             return
+         try:
+-            result = resolve_linker_insecure(body)
++            result = resolve_linker_secure(body)
++        except PolicyViolationError as exc:
++            self._json(403, {"error": str(exc)})
++            return
+         except ValueError as exc:
+             self._json(400, {"error": str(exc)})
+             return
+@@ -118,7 +163,7 @@
+ 
+ 
+ def main() -> None:
+-    ThreadingHTTPServer(("0.0.0.0", 8000), LinkerAuditHandler).serve_forever()
++    ThreadingHTTPServer(("0.0.0.0", 8000), PatchedLinkerAuditHandler).serve_forever()
+ 
+ 
+ if __name__ == "__main__":

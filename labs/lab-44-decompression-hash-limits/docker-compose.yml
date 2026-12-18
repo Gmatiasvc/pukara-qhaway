@@ -1,0 +1,17 @@
+services:
+  app:
+    build:
+      context: ./src
+    container_name: pq-lab-44-app
+    environment:
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_44_decompression_hash_limits}}
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8044:8000"
+    networks:
+      - pq-net-44
+    restart: unless-stopped
+
+networks:
+  pq-net-44:
+    name: pq-net-44
+    driver: bridge

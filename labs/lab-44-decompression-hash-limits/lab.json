@@ -1,0 +1,38 @@
+{
+  "id": "lab-44-decompression-hash-limits",
+  "number": "44",
+  "slug": "decompression-hash-limits",
+  "title": "Agotamiento por Descompresión y Colisiones",
+  "book": 2,
+  "chapter": "VIII",
+  "chapter_name": "Sistemas Distribuidos Asíncronos (Chaski)",
+  "module": "Agotamiento por Descompresión y Colisiones",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": ["Python 3.12", "Bounded zlib Decompression", "JSON Depth & Key Limits"],
+  "default_flag": "PQ{pq_demo_44_decompression_hash_limits}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Diagnóstico en GET /api/v1/ingest/diag tras procesar en POST /api/v1/ingest/bundle un flujo comprimido con expansión excesiva o metadatos JSON fuera de cota.",
+  "briefing": {
+    "client": "Suyay Archive",
+    "sector": "Servicio de ingesta de paquetes comprimidos y metadatos JSON",
+    "context": "El servicio descomprime flujos zlib mediante zlib.decompress sin cota de bytes de salida ni razón de expansión y analiza metadata_json sin limitar tamaño, profundidad máxima ni número total de claves.",
+    "objective": "Audita POST /api/v1/ingest/bundle y GET /api/v1/ingest/diag para comprobar si la ingesta acota la descompresión en streaming, la razón de expansión y la complejidad estructural del JSON.",
+    "credentials": "Ninguna (endpoint público de ingesta de paquetes).",
+    "scope": [
+      {
+        "label": "Ingestor Suyay Archive",
+        "scheme": "http",
+        "port": 8044,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health, GET /api/v1/ingest/diag y POST /api/v1/ingest/bundle"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / y GET /api/v1/ingest/diag para revisar el contrato de {zlib_b64, metadata_json} y el estado de diagnóstico.",
+    "Evalúa cómo responde POST /api/v1/ingest/bundle y GET /api/v1/ingest/diag con entradas {\"zlib_b64\": \"<conceptual_placeholder>\", \"metadata_json\": \"<conceptual_placeholder>\"} que superen umbrales de expansión o anidamiento.",
+    "Comprueba en el parche zlib.decompressobj().decompress(data, MAX_DECOMPRESSED_BYTES + 1), razón <= 20x, profundidad JSON <= 5 y claves <= 100 devolviendo 413/400."
+  ],
+  "remediation_summary": "Aplicar descompresión acotada con zlib.decompressobj().decompress(data, MAX_DECOMPRESSED_BYTES + 1), rechazar con 413 razones de expansión > 20x o tamaños excesivos y validar iterativamente metadata_json con límites de tamaño, profundidad <= 5 y claves <= 100."
+}

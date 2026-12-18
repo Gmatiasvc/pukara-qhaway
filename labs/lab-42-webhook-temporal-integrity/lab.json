@@ -1,0 +1,38 @@
+{
+  "id": "lab-42-webhook-temporal-integrity",
+  "number": "42",
+  "slug": "webhook-temporal-integrity",
+  "title": "Integridad Temporal en Webhooks",
+  "book": 2,
+  "chapter": "VIII",
+  "chapter_name": "Sistemas Distribuidos Asíncronos (Chaski)",
+  "module": "Integridad Temporal en Webhooks",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": ["Python 3.12", "Webhook Security", "HMAC-SHA256 & Anti-Replay Cache"],
+  "default_flag": "PQ{pq_demo_42_webhook_temporal_integrity}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Respuesta de POST /api/v1/webhooks/dispatch cuando un evento financiero sensible se acepta sin firma verificada o mediante reenvío repetido.",
+  "briefing": {
+    "client": "Kuntur Hooks",
+    "sector": "Receptor de eventos financieros y notificaciones de liquidación",
+    "context": "El receptor procesa notificaciones JSON de eventos financieros sin validar firma HMAC-SHA256, marca temporal (X-Webhook-Timestamp) ni unicidad del nonce, aceptando solicitudes sin autenticar, expiradas o reenviadas.",
+    "objective": "Audita POST /api/v1/webhooks/dispatch para comprobar si el servicio exige firma criptográfica vinculada al cuerpo bruto, ventana temporal acotada y caché anti-replay.",
+    "credentials": "Ninguna en el servicio vulnerable. En el entorno endurecido se requiere firma HMAC-SHA256 sobre ts.nonce.raw_body.",
+    "scope": [
+      {
+        "label": "Receptor Kuntur Hooks",
+        "scheme": "http",
+        "port": 8042,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health, GET /api/v1/webhooks/events y POST /api/v1/webhooks/dispatch"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / y GET /api/v1/webhooks/events para identificar los eventos financieros soportados y las cabeceras declaradas.",
+    "Evalúa cómo responde POST /api/v1/webhooks/dispatch al enviar {\"event_id\": \"<conceptual_placeholder>\", \"event_type\": \"<conceptual_placeholder>\"} sin cabeceras de integridad o en reenvíos.",
+    "Comprueba en el parche la verificación de HMAC-SHA256(secret, f'{ts}.{nonce}.{raw_body}') con hmac.compare_digest, ventana <= 300s y rechazo 409 en caché thread-safe de nonces."
+  ],
+  "remediation_summary": "Verificar firma HMAC-SHA256 sobre f'{ts}.{nonce}.{raw_body}' mediante hmac.compare_digest, validar X-Webhook-Timestamp dentro de una ventana máxima de 300 segundos y registrar nonces en caché thread-safe rechazando duplicados con 409 Conflict."
+}

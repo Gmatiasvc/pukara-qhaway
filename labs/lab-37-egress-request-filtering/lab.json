@@ -1,0 +1,38 @@
+{
+  "id": "lab-37-egress-request-filtering",
+  "number": "37",
+  "slug": "egress-request-filtering",
+  "title": "Filtrado de Solicitudes Salientes",
+  "book": 2,
+  "chapter": "VII",
+  "chapter_name": "Fronteras de Ejecución en Servidor (Yaykuy)",
+  "module": "Filtrado de Solicitudes Salientes",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 20,
+  "stack": ["Python 3.12", "Egress Filtering", "ipaddress"],
+  "default_flag": "PQ{pq_demo_37_egress_request_filtering}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Respuesta de POST /api/v1/preview cuando el catálogo simulado consulta una entrada interna o de loopback sin validar esquema, hostname ni rango IP.",
+  "briefing": {
+    "client": "Tawa LinkPreview",
+    "sector": "Servicio de previsualización de enlaces corporativos",
+    "context": "El servicio resuelve en memoria metadatos de enlaces contra un catálogo estático simulado (sin abrir red real), pero acepta cualquier esquema o dirección destino sin restringir dominios permitidos ni filtrar rangos IP internos.",
+    "objective": "Audita POST /api/v1/preview para comprobar si el servicio confina el esquema a https, restringe hostnames a la lista blanca y bloquea direcciones IP no públicas.",
+    "credentials": "Ninguna (endpoint público de previsualización de URLs).",
+    "scope": [
+      {
+        "label": "Servicio Tawa LinkPreview",
+        "scheme": "http",
+        "port": 8037,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health y POST /api/v1/preview"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / para identificar los dominios públicos permitidos y el contrato de POST /api/v1/preview.",
+    "Observa cómo responde POST /api/v1/preview cuando se envía {\"url\": \"<conceptual_placeholder>\"} hacia esquemas distintos de https o direcciones internas del catálogo.",
+    "Verifica en el parche que se exija esquema https, hostname en ALLOWED_HOSTS y validación con ipaddress.ip_address rechazando con 403 rangos loopback, privados, link-local, reservados o multicast."
+  ],
+  "remediation_summary": "Exigir esquema https, validar hostname contra una lista blanca estricta y verificar la IP resuelta mediante ipaddress.ip_address rechazando con 403 direcciones loopback, privadas, link-local, reservadas o multicast."
+}

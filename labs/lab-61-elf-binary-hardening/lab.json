@@ -1,0 +1,43 @@
+{
+  "id": "lab-61-elf-binary-hardening",
+  "number": "61",
+  "slug": "elf-binary-hardening",
+  "title": "Endurecimiento de Binarios ELF",
+  "book": 2,
+  "chapter": "XII",
+  "chapter_name": "Descubrimiento de Vulnerabilidades (K'uskikuy)",
+  "module": "Endurecimiento de Binarios ELF",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 20,
+  "stack": [
+    "Python 3.12",
+    "ELF Build Descriptor",
+    "Memory Mitigations",
+    "Release Gate"
+  ],
+  "default_flag": "PQ{pq_demo_61_elf_binary_hardening}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Metadato de firma de despliegue emitido por POST /api/v1/artifacts/verify al aprobar descriptores ELF sin mitigaciones.",
+  "briefing": {
+    "client": "Qhawariy ReleaseGate",
+    "sector": "Control de liberación de artefactos compilados",
+    "context": "La puerta de despliegue inspecciona descriptores JSON de compilación ELF (nx, pie, relro, canary) pero aprueba la publicación sin validar la activación de protecciones de memoria ni la arquitectura permitida.",
+    "objective": "Audita POST /api/v1/artifacts/verify y GET /api/v1/artifacts/policy para comprobar si la puerta bloquea artefactos débiles antes de emitir metadatos de liberación.",
+    "credentials": "Ninguna (simulador local Qhawariy ReleaseGate).",
+    "scope": [
+      {
+        "label": "Qhawariy ReleaseGate API",
+        "scheme": "http",
+        "port": 8061,
+        "path": "/",
+        "notes": "Soporta GET /health, GET /, GET /api/v1/artifacts/policy y POST /api/v1/artifacts/verify"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / y GET /api/v1/artifacts/policy para revisar las propiedades evaluadas y la arquitectura soportada.",
+    "Prueba POST /api/v1/artifacts/verify con descriptores JSON de prueba {\"artifact_name\": \"<conceptual_placeholder>\", \"arch\": \"<conceptual_placeholder>\", \"nx\": false, \"pie\": false, \"relro\": \"none\", \"canary\": false} para verificar la validación aplicada.",
+    "Comprueba en el parche que solo se aprueben descriptores x86_64 con nx=True, pie=True, relro=\"full\" y canary=True, rechazando los demás con 422."
+  ],
+  "remediation_summary": "Imponer una política obligatoria en la puerta de liberación que exija arquitectura permitida (x86_64), nx=True, pie=True, relro=\"full\" y canary=True con tipos booleanos estrictos, rechazando artefactos débiles con 422."
+}

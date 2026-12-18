@@ -1,0 +1,17 @@
+services:
+  app:
+    build:
+      context: ./src
+    container_name: pq-lab-45-app
+    environment:
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_45_contextual_output_encoding}}
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8045:8000"
+    networks:
+      - pq-net-45
+    restart: unless-stopped
+
+networks:
+  pq-net-45:
+    name: pq-net-45
+    driver: bridge

@@ -1,0 +1,31 @@
+services:
+  app:
+    build:
+      context: ./src/app
+    container_name: pq-lab-02-app
+    environment:
+      - APP_ROLE=public
+    volumes:
+      - ./patch/app.py:/app/app.py:ro
+    networks:
+      - pq-net-02
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: pq-lab-02-nginx
+    depends_on:
+      - app
+    volumes:
+      - ./patch/pukara.conf:/etc/nginx/nginx.conf:ro
+      - ./src/webroot/dist:/var/www/pukara/dist:ro
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8002:80"
+    networks:
+      - pq-net-02
+    restart: unless-stopped
+
+networks:
+  pq-net-02:
+    name: pq-net-02
+    driver: bridge

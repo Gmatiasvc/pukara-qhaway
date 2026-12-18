@@ -1,0 +1,38 @@
+{
+  "id": "lab-53-mobile-gateway-hardening",
+  "number": "53",
+  "slug": "mobile-gateway-hardening",
+  "title": "Endurecimiento de Pasarelas Móviles",
+  "book": 2,
+  "chapter": "X",
+  "chapter_name": "Seguridad en Plataformas Móviles (Apaychay)",
+  "module": "Endurecimiento de Pasarelas Móviles",
+  "difficulty": "Avanzado",
+  "estimated_minutes": 30,
+  "stack": ["Python 3.12", "Mobile BFF Attestation", "Sliding Window Rate Limiter"],
+  "default_flag": "PQ{pq_demo_53_mobile_gateway_hardening}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Respuesta de POST /api/v1/bff/payouts cuando la pasarela confía en cabeceras declaradas por el cliente (X-Device-Integrity: passed) y una clave estática compartida sin límite de tasa.",
+  "briefing": {
+    "client": "Tambo MobileBFF",
+    "sector": "Pasarela móvil (Backend-for-Frontend) de desembolsos y telemetría",
+    "context": "La pasarela móvil autentica operaciones privilegiadas confiando únicamente en una clave de API estática compartida y en cabeceras autodeclaradas por el cliente (X-Device-Integrity: passed), sin desafío criptográfico ni limitador de tasa.",
+    "objective": "Audita POST /api/v1/bff/payouts y POST /api/v1/bff/telemetry para verificar si la pasarela exige atestación criptográfica firmada sobre un nonce del servidor y aplica limitación de tasa por ventana deslizante.",
+    "credentials": "Ninguna (simulador local Tambo MobileBFF).",
+    "scope": [
+      {
+        "label": "Simulador Tambo MobileBFF",
+        "scheme": "http",
+        "port": 8053,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health, POST /api/v1/bff/challenge, POST /api/v1/bff/telemetry y POST /api/v1/bff/payouts"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / y GET /health para revisar las cabeceras requeridas y las políticas de verificación de integridad y tasa.",
+    "Comprueba cómo responde POST /api/v1/bff/payouts cuando se envían cabeceras declarativas como {\"amount\": 100, \"recipient\": \"<conceptual_placeholder>\"} junto con X-Device-Integrity.",
+    "Verifica en el parche que POST /api/v1/bff/challenge emita un nonce de un solo uso, que las cabeceras no firmadas devuelvan 403 y que superar RATE_LIMIT_PER_WINDOW = 5 produzca 429."
+  ],
+  "remediation_summary": "Sustituir las cabeceras autodeclaradas y claves estáticas por un flujo de desafío-respuesta (POST /api/v1/bff/challenge) con atestación HMAC firmada vinculada a dispositivo y nonce de un solo uso, junto a un limitador de tasa por ventana deslizante (RATE_LIMIT_PER_WINDOW = 5, 429)."
+}

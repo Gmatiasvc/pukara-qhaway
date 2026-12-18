@@ -1,0 +1,17 @@
+services:
+  app:
+    build:
+      context: ./src
+    container_name: pq-lab-41-app
+    environment:
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_41_message_broker_isolation}}
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8041:8000"
+    networks:
+      - pq-net-41
+    restart: unless-stopped
+
+networks:
+  pq-net-41:
+    name: pq-net-41
+    driver: bridge

@@ -1,0 +1,43 @@
+{
+  "id": "lab-89-hardened-api-architecture",
+  "number": "89",
+  "slug": "hardened-api-architecture",
+  "title": "Arquitectura Endurecida de Servicios API",
+  "book": 3,
+  "chapter": "XIX",
+  "chapter_name": "Arquitectura Defensiva Integral (Amachay)",
+  "module": "Arquitectura Endurecida de Servicios API",
+  "difficulty": "Avanzado",
+  "estimated_minutes": 30,
+  "stack": [
+    "Python 3.12",
+    "SQLite 3",
+    "HMAC-SHA256 Token Auth",
+    "Strict DTO & Tenant Isolation"
+  ],
+  "default_flag": "PQ{pq_demo_89_hardened_api_architecture}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Campo `internal_notes` del proyecto privado `PRJ-VAULT-01` (`tenant-vault`) en `sqlite3`, accesible mediante `POST /api/v1/projects/search` cuando la API carece de verificación de token HMAC, filtro obligatorio por `tenant_id`, SQL parametrizado y proyección mínima de DTO.",
+  "briefing": {
+    "client": "Amachay CoreAPI",
+    "sector": "Servicio backend multi-inquilino con base de datos relacional embebida",
+    "context": "La API interna `Amachay CoreAPI` expone un buscador de proyectos sobre `sqlite3` sin verificar criptográficamente el token del cliente, permitiendo consultas sin filtro por `tenant_id`, construcción SQL por concatenación de cadenas y devolución de columnas internas completas en el DTO de salida.",
+    "objective": "Audita `POST /api/v1/projects/search` en el servicio base y verifica en la contraparte endurecida la integración conjunta de autenticación HMAC, aislamiento estricto por `tenant_id`, consultas parametrizadas `?`, rechazo de campos extra en DTO y cabeceras HTTP defensivas.",
+    "credentials": "Usuario demo `analyst-alpha` (`tenant-alpha`), clave API `pq_demo_alpha_key` en `POST /api/v1/auth/token`.",
+    "scope": [
+      {
+        "label": "Amachay CoreAPI",
+        "scheme": "http",
+        "port": 8089,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health, POST /api/v1/auth/token y POST /api/v1/projects/search"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta `GET /` y `GET /health` para observar el `security_mode` activo y las rutas expuestas.",
+    "Envía una consulta a `POST /api/v1/projects/search` sin `tenant_id` o con un filtro genérico para comprobar si el servicio devuelve registros pertenecientes a otros inquilinos con todas sus columnas internas.",
+    "Verifica en `patch/app.py` la validación de token HMAC-SHA256, el rechazo `422` ante campos extra en el DTO, la consulta SQLite con marcadores `?` ligada al `tenant_id` del token, la proyección mínima `{id, code, name, status}` y la presencia de cabeceras de seguridad en toda respuesta."
+  ],
+  "remediation_summary": "Imponer verificación criptográfica HMAC-SHA256 de tokens con expiración y audiencia, extraer `tenant_id` exclusivamente de los claims verificados, validar DTOs de entrada con lista blanca estricta (rechazando campos extra con HTTP 422), parametrizar todas las consultas `sqlite3` con `?`, proyectar únicamente los campos públicos en la respuesta e inyectar cabeceras HTTP defensivas en todas las respuestas."
+}

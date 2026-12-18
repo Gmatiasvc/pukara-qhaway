@@ -1,0 +1,38 @@
+{
+  "id": "lab-08-jwt-validation",
+  "number": "08",
+  "slug": "jwt-validation",
+  "title": "Validación Estricta de Tokens JWT y Lista Blanca de Algoritmos",
+  "book": 1,
+  "chapter": "II",
+  "chapter_name": "Autenticación Criptográfica (Rikch'ay)",
+  "module": "Validación Estricta de Tokens JWT",
+  "difficulty": "Básico",
+  "estimated_minutes": 20,
+  "stack": ["Python 3.12", "JWT HS256", "AuthZ Claims"],
+  "default_flag": "PQ{pq_demo_08_jwt_alg_none_accepted}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Endpoint `/api/v1/admin/vault` tras omitir validación de firma o algoritmo JWT.",
+  "briefing": {
+    "client": "Sayri API Gateway",
+    "sector": "Pasarela de microservicios corporativos",
+    "context": "La pasarela emite tokens JWT para clientes de API tras login, pero el middleware de verificación lee `alg` directamente desde la cabecera no autenticada del token y omite comprobar la firma cuando `alg` es `none`.",
+    "objective": "Solicita un token JWT estándar con tu usuario `analista`, inspecciona sus reclamos (`sub`, `role`, `iss`, `aud`) y comprueba si la pasarela acepta un token con `alg: none` y `role: admin` sobre `/api/v1/admin/vault`.",
+    "credentials": "Cuenta estándar: `analista` / `pq_demo_sayri_2026`.",
+    "scope": [
+      {
+        "label": "Pasarela JWT Sayri",
+        "scheme": "http",
+        "port": 8008,
+        "path": "/",
+        "notes": "Incluye `/api/v1/auth/token` y `/api/v1/admin/vault`"
+      }
+    ]
+  },
+  "hints": [
+    "Obtén un JWT legítimo haciendo `POST /api/v1/auth/token` con `analista` / `pq_demo_sayri_2026` y decodifica en Base64URL la cabecera y el payload.",
+    "El servidor lee el campo `alg` de la cabecera JWT antes de verificar HMAC; cuando `alg` vale `\"none\"`, omite la verificación de firma y acepta el payload.",
+    "Envía un token con cabecera `{\"alg\":\"none\",\"typ\":\"JWT\"}`, payload `{\"sub\":\"analista\",\"role\":\"admin\"}` y firma vacía (`cabecera.payload.`) a `GET /api/v1/admin/vault`."
+  ],
+  "remediation_summary": "Imponer lista blanca explícita de algoritmo (`HS256`), exigir clave simétrica >= 256 bits al arranque, validar firma HMAC en tiempo constante más `exp`, `iss`, `aud` obligatorios y consultar tabla de revocación por `jti`."
+}

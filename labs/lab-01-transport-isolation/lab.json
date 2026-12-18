@@ -1,0 +1,45 @@
+{
+  "id": "lab-01-transport-isolation",
+  "number": "01",
+  "slug": "transport-isolation",
+  "title": "Aislamiento de Servicios de Transporte y Banners",
+  "book": 1,
+  "chapter": "I",
+  "chapter_name": "Superficie de Exposición (Mask'ay)",
+  "module": "Aislamiento de Servicios de Transporte",
+  "difficulty": "Básico",
+  "estimated_minutes": 20,
+  "stack": ["Nginx 1.27", "Python 3.12 HTTP", "Raw TCP Socket"],
+  "default_flag": "PQ{pq_demo_01_wildcard_socket_exposed}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Servicio interno de telemetría TCP expuesto sin aislamiento.",
+  "briefing": {
+    "client": "IntiPay FinTech S.A.",
+    "sector": "Pasarela de pagos B2B y conciliación bancaria",
+    "context": "Se nos contrató para evaluar el perímetro de su API de conciliación (entorno QA aislado). El cliente afirma que únicamente el portal HTTP público está expuesto a la red del auditor y que los servicios internos solo son accesibles dentro del host.",
+    "objective": "Inspecciona las cabeceras HTTP publicadas por el proxy de borde para identificar servicios internos filtrados, localiza el socket TCP sin aislar en el rango de servicio y extrae la flag de telemetría.",
+    "credentials": "Ninguna (caja negra externa).",
+    "scope": [
+      {
+        "label": "Portal HTTP / Proxy Nginx",
+        "scheme": "http",
+        "port": 8001,
+        "path": "/",
+        "notes": "Punto de entrada HTTP público del objetivo"
+      },
+      {
+        "label": "Socket de Telemetría (superficie a descubrir)",
+        "scheme": "tcp",
+        "port": 9101,
+        "path": "",
+        "notes": "Puerto TCP interno mal enlazado a 0.0.0.0"
+      }
+    ]
+  },
+  "hints": [
+    "Revisa las cabeceras HTTP de respuesta en `http://<IP>:8001/` y `/api/v1/status` (`curl -i`). Fíjate en `Server`, `X-Powered-By` y cabeceras personalizadas de infraestructura.",
+    "Si el objetivo expuso el puerto de telemetría TCP (`9101`), conéctate con `nc <IP> 9101` para leer el banner completo y descubrir qué comandos acepta el demonio.",
+    "Tras conectarte por TCP al demonio de telemetría, envía `HELP` o `DUMP` para recuperar las métricas activas junto con la flag de verificación."
+  ],
+  "remediation_summary": "Deshabilitar `server_tokens off;` y ocultar cabeceras `X-Powered-By`/`Server`/`X-Telemetry-Node` en Nginx; enlazar todo demonio interno exclusivamente a `127.0.0.1` sin publicar puertos auxiliares en Compose ni exponer diagnósticos sin autenticación."
+}

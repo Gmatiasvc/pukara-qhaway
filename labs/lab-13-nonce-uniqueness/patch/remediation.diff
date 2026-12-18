@@ -1,0 +1,11 @@
+--- a/src/app.py
++++ b/patch/app.py
+@@ -8,2 +8,4 @@
+-REUSED_NONCE = (1).to_bytes(12, "big")
++USED_NONCES: set[bytes] = set()
++MAX_INVOCATIONS = 1 << 32
+@@ -47,2 +56,5 @@
+-        ct = stream_xor(KEY, REUSED_NONCE, pt)
+-        self._json(200, {"nonce_hex": REUSED_NONCE.hex(), "ciphertext_hex": ct.hex()})
++        nonce = os.urandom(12)  # CSPRNG único por invocación + etiqueta MAC AAD
++        self._json(200, encrypt_aead(pt))

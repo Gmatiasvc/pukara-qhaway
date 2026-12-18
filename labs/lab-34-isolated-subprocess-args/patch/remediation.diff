@@ -1,0 +1,209 @@
+--- src/app.py	2026-12-17 22:12:45.724200418 -0500
++++ patch/app.py	2026-12-17 22:12:46.724219708 -0500
+@@ -1,89 +1,64 @@
+-"""Puka NetCheck — escenario vulnerable por despacho de cadena libre segmentada."""
++"""Puka NetCheck endurecido — contrato argv estructurado y lista blanca estricta."""
+ 
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ import json
+-import os
+ import re
+-import shlex
+ 
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_34_isolated_subprocess_args}")
+-SEGMENT_SPLIT_RE = re.compile(r"[;&|]+")
+-PUBLIC_TOOLS = ("ping-check", "dns-check")
++ALLOWED_TOOLS = {"ping-check", "dns-check"}
++HOST_RE = re.compile(r"^[a-zA-Z0-9.-]{1,64}$")
+ 
+ 
+-def _sim_ping(args: list[str]) -> tuple[str, str]:
+-    if not args:
+-        return "error", "ping-check: missing host argument"
+-    host = args[0]
+-    return (
+-        "ok",
+-        f"PING {host} (10.24.0.15): 4 packets transmitted, 4 received, 0% packet loss, rtt avg=1.42 ms",
+-    )
++def _sim_ping(host: str) -> str:
++    return f"PING {host} (10.24.0.15): 4 packets transmitted, 4 received, 0% packet loss, rtt avg=1.42 ms"
+ 
+ 
+-def _sim_dns(args: list[str]) -> tuple[str, str]:
+-    if not args:
+-        return "error", "dns-check: missing host argument"
+-    host = args[0]
+-    return "ok", f"DNS A {host} -> 10.24.0.15 (TTL 300)"
++def _sim_dns(host: str) -> str:
++    return f"DNS A {host} -> 10.24.0.15 (TTL 300)"
+ 
+ 
+-def _sim_env_dump(_args: list[str]) -> tuple[str, str]:
+-    return (
+-        "ok",
+-        f"PUKARA_SERVICE=puka-netcheck\nPUKARA_ENV=lab-34\nPUKARA_FLAG={FLAG}",
+-    )
+-
+-
+-COMMAND_DISPATCH = {
++TOOL_DISPATCH = {
+     "ping-check": _sim_ping,
+     "dns-check": _sim_dns,
+-    "env-dump": _sim_env_dump,
+ }
+ 
+ 
+-def dispatch_command_string(command: str) -> list[dict[str, object]]:
+-    """Divide command por separadores ;/&/| y ejecuta cada segmento en memoria."""
+-    segments = [seg.strip() for seg in SEGMENT_SPLIT_RE.split(command) if seg.strip()]
+-    if not segments:
+-        raise ValueError("empty_command")
++def execute_structured_diag(payload: object) -> dict[str, object]:
++    """Valida argv: [tool, host] de 2 cadenas y despacha sin shell ni separadores."""
++    if not isinstance(payload, dict):
++        raise ValueError("payload_must_be_dict")
++    if "command" in payload:
++        raise ValueError("shell_command_string_forbidden")
++
++    extra = set(payload.keys()) - {"argv"}
++    if extra:
++        raise ValueError(f"unexpected_fields:{','.join(sorted(extra))}")
++    if "argv" not in payload:
++        raise ValueError("missing_argv")
++
++    argv = payload["argv"]
++    if not isinstance(argv, list) or len(argv) != 2:
++        raise ValueError("argv_must_be_two_element_list")
++
++    tool, host = argv[0], argv[1]
++    if type(tool) is not str or type(host) is not str:
++        raise ValueError("argv_elements_must_be_strings")
++    if tool not in ALLOWED_TOOLS:
++        raise ValueError("disallowed_tool")
++    if not HOST_RE.fullmatch(host):
++        raise ValueError("invalid_host_format")
++
++    output = TOOL_DISPATCH[tool](host)
++    return {
++        "mode": "structured-argv",
++        "argv": [tool, host],
++        "tool": tool,
++        "host": host,
++        "status": "ok",
++        "output": output,
++    }
+ 
+-    results: list[dict[str, object]] = []
+-    for segment in segments:
+-        try:
+-            tokens = shlex.split(segment)
+-        except ValueError:
+-            tokens = segment.split()
+-        if not tokens:
+-            continue
+-        tool, args = tokens[0], tokens[1:]
+-        handler = COMMAND_DISPATCH.get(tool)
+-        if handler is None:
+-            results.append(
+-                {
+-                    "tool": tool,
+-                    "args": args,
+-                    "status": "error",
+-                    "output": f"sh: {tool}: command not found",
+-                }
+-            )
+-            continue
+-        status, output = handler(args)
+-        results.append(
+-            {
+-                "tool": tool,
+-                "args": args,
+-                "status": status,
+-                "output": output,
+-            }
+-        )
+-
+-    if not results:
+-        raise ValueError("empty_command")
+-    return results
+ 
+-
+-class PukaNetCheckHandler(BaseHTTPRequestHandler):
++class PatchedPukaNetCheckHandler(BaseHTTPRequestHandler):
+     def log_message(self, format: str, *args) -> None:  # noqa: A002
+         return
+ 
+@@ -95,18 +70,17 @@
+         self.end_headers()
+         self.wfile.write(raw)
+ 
+-    def _read_json(self) -> dict | None:
++    def _read_raw_json(self) -> tuple[bool, object]:
+         try:
+             length = int(self.headers.get("Content-Length", "0") or "0")
+             raw = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
+-            data = json.loads(raw or "{}")
+-            return data if isinstance(data, dict) else None
++            return True, json.loads(raw)
+         except (ValueError, json.JSONDecodeError):
+-            return None
++            return False, None
+ 
+     def do_GET(self) -> None:  # noqa: N802
+         if self.path == "/health":
+-            self._json(200, {"status": "ok", "service": "puka-netcheck", "exec_mode": "unconfined-shell-string"})
++            self._json(200, {"status": "ok", "service": "puka-netcheck", "exec_mode": "isolated-structured-argv"})
+             return
+         if self.path == "/":
+             self._json(
+@@ -114,8 +88,8 @@
+                 {
+                     "service": "puka-netcheck",
+                     "endpoints": ["/health", "/api/v1/diag/run"],
+-                    "tools": list(PUBLIC_TOOLS),
+-                    "sample_payload": {"command": "ping-check api.pukara.local"},
++                    "allowed_tools": sorted(ALLOWED_TOOLS),
++                    "expected_payload": {"argv": ["ping-check|dns-check", "host"]},
+                 },
+             )
+             return
+@@ -125,34 +99,20 @@
+         if self.path != "/api/v1/diag/run":
+             self._json(404, {"error": "not_found"})
+             return
+-        body = self._read_json()
+-        if body is None:
++        ok, data = self._read_raw_json()
++        if not ok:
+             self._json(400, {"error": "invalid_json"})
+             return
+-        command = body.get("command")
+-        if not isinstance(command, str) or not command.strip():
+-            self._json(400, {"error": "missing_command"})
+-            return
+-
+         try:
+-            segments = dispatch_command_string(command)
++            result = execute_structured_diag(data)
+         except ValueError as exc:
+             self._json(400, {"error": str(exc)})
+             return
+-
+-        self._json(
+-            200,
+-            {
+-                "mode": "shell-string-dispatch",
+-                "command": command,
+-                "segments": segments,
+-                "output": "\n".join(str(seg["output"]) for seg in segments),
+-            },
+-        )
++        self._json(200, result)
+ 
+ 
+ def main() -> None:
+-    ThreadingHTTPServer(("0.0.0.0", 8000), PukaNetCheckHandler).serve_forever()
++    ThreadingHTTPServer(("0.0.0.0", 8000), PatchedPukaNetCheckHandler).serve_forever()
+ 
+ 
+ if __name__ == "__main__":

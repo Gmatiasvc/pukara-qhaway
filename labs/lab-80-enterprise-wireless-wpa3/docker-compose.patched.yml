@@ -1,0 +1,19 @@
+services:
+  app:
+    build:
+      context: ./src
+    container_name: pq-lab-80-app
+    environment:
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_80_enterprise_wireless_wpa3}}
+    volumes:
+      - ./patch/app.py:/app/app.py:ro
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8080:8000"
+    networks:
+      - pq-net-80
+    restart: unless-stopped
+
+networks:
+  pq-net-80:
+    name: pq-net-80
+    driver: bridge

@@ -1,0 +1,193 @@
+--- src/app.py	2026-12-17 21:58:33.723784107 -0500
++++ patch/app.py	2026-12-17 21:58:34.723803337 -0500
+@@ -1,27 +1,69 @@
+-"""Andes Fulfillment — escenario vulnerable de salto de flujo de negocio (created -> fulfilled)."""
++"""Andes Fulfillment endurecido — máquina de estados finitos estricta y pago verificado en servidor."""
+ 
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ import json
+-import os
+ import re
++import secrets
+ import threading
+ 
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_24_business_workflow_integrity}")
+ STATE_LOCK = threading.Lock()
+-VALID_STATES = {"created", "paid", "fulfilled", "cancelled", "refunded"}
++ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
++    "created": frozenset({"paid", "cancelled"}),
++    "paid": frozenset({"fulfilled", "refunded"}),
++    "fulfilled": frozenset({"refunded"}),
++    "cancelled": frozenset(),
++    "refunded": frozenset(),
++}
+ ORDERS: dict[str, dict] = {
+     "ORD-1001": {
+         "id": "ORD-1001",
+         "sku": "ANDES-LICENSE-PRO",
+         "amount_cents": 50000,
+         "state": "created",
+-        "paid": False,
++        "payment_verified": False,
++        "payment_tx": None,
+     }
+ }
++VERIFIED_PAYMENTS: dict[str, dict] = {}
+ NEXT_ORDER_NUM = 1002
+ 
+ 
+-class FulfillmentHandler(BaseHTTPRequestHandler):
++def transition_order(order_id: str, target_state: str, payment_tx: str | None = None) -> tuple[int, dict]:
++    """Aplica la tabla ALLOWED_TRANSITIONS y verifica recibo de pago en servidor antes de pasar a paid."""
++    if target_state not in ALLOWED_TRANSITIONS:
++        return 400, {"error": "unknown_state"}
++
++    with STATE_LOCK:
++        order = ORDERS.get(order_id)
++        if not order:
++            return 404, {"error": "order_not_found"}
++
++        current_state = order["state"]
++        allowed = ALLOWED_TRANSITIONS[current_state]
++        if target_state not in allowed:
++            return 409, {
++                "error": "invalid_state_transition",
++                "current_state": current_state,
++                "target_state": target_state,
++                "allowed_next": sorted(allowed),
++            }
++
++        if target_state == "paid":
++            receipt = VERIFIED_PAYMENTS.get(payment_tx or "")
++            if not receipt or receipt["used"] or receipt["order_id"] != order_id or receipt["amount_cents"] != order["amount_cents"]:
++                return 409, {"error": "verified_payment_receipt_required"}
++            receipt["used"] = True
++            order["payment_verified"] = True
++            order["payment_tx"] = payment_tx
++
++        if target_state == "fulfilled" and not order["payment_verified"]:
++            return 409, {"error": "payment_invariant_violated"}
++
++        order["state"] = target_state
++        return 200, {"order": dict(order)}
++
++
++class PatchedFulfillmentHandler(BaseHTTPRequestHandler):
+     def log_message(self, format: str, *args) -> None:  # noqa: A002
+         return
+ 
+@@ -44,7 +86,7 @@
+ 
+     def do_GET(self) -> None:  # noqa: N802
+         if self.path == "/health":
+-            self._json(200, {"status": "ok", "workflow_mode": "unconstrained-transitions"})
++            self._json(200, {"status": "ok", "workflow_mode": "strict-fsm-with-payment-ledger"})
+             return
+ 
+         if self.path == "/":
+@@ -52,10 +94,11 @@
+                 200,
+                 {
+                     "service": "andes-fulfillment",
+-                    "sample_order": "ORD-1001",
++                    "allowed_transitions": {k: sorted(v) for k, v in ALLOWED_TRANSITIONS.items()},
+                     "endpoints": [
+                         "/api/v1/orders",
+                         "/api/v1/orders/<id>",
++                        "/api/v1/payments/confirm",
+                         "/api/v1/orders/transition",
+                         "/api/v1/orders/<id>/artifact",
+                     ],
+@@ -72,16 +115,16 @@
+             if not snapshot:
+                 self._json(404, {"error": "order_not_found"})
+                 return
+-            if snapshot["state"] != "fulfilled":
+-                self._json(409, {"error": "order_not_fulfilled", "state": snapshot["state"]})
++            if snapshot["state"] != "fulfilled" or not snapshot["payment_verified"]:
++                self._json(409, {"error": "order_not_eligible_for_fulfillment", "state": snapshot["state"]})
+                 return
+             self._json(
+                 200,
+                 {
+                     "order_id": order_id,
+                     "artifact": "ANDES-LICENSE-PRO-2026",
+-                    "paid": snapshot["paid"],
+-                    "flag": FLAG,
++                    "payment_verified": True,
++                    "status": "fulfilled-after-payment",
+                 },
+             )
+             return
+@@ -111,39 +154,58 @@
+             with STATE_LOCK:
+                 order_id = f"ORD-{NEXT_ORDER_NUM}"
+                 NEXT_ORDER_NUM += 1
+-                order = {"id": order_id, "sku": sku, "amount_cents": 50000, "state": "created", "paid": False}
++                order = {
++                    "id": order_id,
++                    "sku": sku,
++                    "amount_cents": 50000,
++                    "state": "created",
++                    "payment_verified": False,
++                    "payment_tx": None,
++                }
+                 ORDERS[order_id] = order
+             self._json(201, {"order": order})
+             return
+ 
+-        if self.path == "/api/v1/orders/transition":
++        if self.path == "/api/v1/payments/confirm":
+             body = self._read_json()
+             if body is None:
+                 self._json(400, {"error": "invalid_json"})
+                 return
+             order_id = str(body.get("order_id", ""))
+-            target_state = str(body.get("target_state", ""))
+-            if target_state not in VALID_STATES:
+-                self._json(400, {"error": "unknown_state"})
+-                return
+             with STATE_LOCK:
+                 order = ORDERS.get(order_id)
+                 if not order:
+                     self._json(404, {"error": "order_not_found"})
+                     return
+-                # Defecto: acepta cualquier transición de estado sin validar FSM ni pago previo
+-                order["state"] = target_state
+-                if target_state == "paid":
+-                    order["paid"] = True
+-                snapshot = dict(order)
+-            self._json(200, {"order": snapshot})
++                if order["state"] != "created":
++                    self._json(409, {"error": "order_not_payable", "state": order["state"]})
++                    return
++                tx_id = f"PAY-{secrets.token_hex(8).upper()}"
++                VERIFIED_PAYMENTS[tx_id] = {
++                    "order_id": order_id,
++                    "amount_cents": order["amount_cents"],
++                    "used": False,
++                }
++            self._json(200, {"payment_tx": tx_id, "order_id": order_id, "amount_cents": order["amount_cents"]})
++            return
++
++        if self.path == "/api/v1/orders/transition":
++            body = self._read_json()
++            if body is None:
++                self._json(400, {"error": "invalid_json"})
++                return
++            order_id = str(body.get("order_id", ""))
++            target_state = str(body.get("target_state", ""))
++            payment_tx = body.get("payment_tx")
++            status, data = transition_order(order_id, target_state, str(payment_tx) if payment_tx else None)
++            self._json(status, data)
+             return
+ 
+         self._json(404, {"error": "not_found"})
+ 
+ 
+ def main() -> None:
+-    ThreadingHTTPServer(("0.0.0.0", 8000), FulfillmentHandler).serve_forever()
++    ThreadingHTTPServer(("0.0.0.0", 8000), PatchedFulfillmentHandler).serve_forever()
+ 
+ 
+ if __name__ == "__main__":

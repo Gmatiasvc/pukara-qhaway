@@ -1,0 +1,38 @@
+{
+  "id": "lab-88-yara-artifact-classification",
+  "number": "88",
+  "slug": "yara-artifact-classification",
+  "title": "Clasificación de Artefactos mediante YARA",
+  "book": 3,
+  "chapter": "XVIII",
+  "chapter_name": "Forense Digital e Instrumentación (Qhawariy)",
+  "module": "Clasificación de Artefactos mediante YARA",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": ["Python 3.12", "YARA Rule Matcher", "Shannon Entropy Analysis"],
+  "default_flag": "PQ{pq_demo_88_yara_artifact_classification}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Clasificador superficial (`POST /api/v1/scanner/classify` / `/api/v1/scanner/bypass-diag`) guiado únicamente por extensión de archivo.",
+  "briefing": {
+    "client": "Tambo ArtifactScanner",
+    "sector": "Análisis estructural y detección por firmas declarativas",
+    "context": "El escáner de artefactos clasifica ficheros basándose únicamente en su extensión nominal (`.txt` o `.png`) sin examinar marcadores internos, coherencia de cabecera mágica ni entropía de Shannon.",
+    "objective": "Contrasta la clasificación ingenua por extensión frente al motor declarativo estilo YARA independiente del nombre de archivo.",
+    "credentials": "Ninguna (servicio de clasificación estructural).",
+    "scope": [
+      {
+        "label": "Tambo ArtifactScanner",
+        "scheme": "http",
+        "port": 8088,
+        "path": "/",
+        "notes": "Soporta `POST /api/v1/scanner/classify` y `GET /api/v1/scanner/bypass-diag`"
+      }
+    ]
+  },
+  "hints": [
+    "Revisa `GET /` para ver qué extensiones acepta la línea base sin revisar el contenido real.",
+    "Envía una carga base64 etiquetada como `.txt` que contenga bytes no textuales y consulta `/api/v1/scanner/bypass-diag`.",
+    "Comprueba que el motor YARA del parche inspeccione cabecera mágica, marcadores binarios y entropía real de los bytes."
+  ],
+  "remediation_summary": "Clasificar artefactos exclusivamente mediante reglas estructurales multi-condición (cabeceras mágicas, marcadores internos y umbral de entropía de Shannon) ignorando extensiones declaradas por el usuario."
+}

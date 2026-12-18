@@ -1,0 +1,43 @@
+{
+  "id": "lab-90-container-cis-hardening",
+  "number": "90",
+  "slug": "container-cis-hardening",
+  "title": "Endurecimiento de Contenedores",
+  "book": 3,
+  "chapter": "XIX",
+  "chapter_name": "Arquitectura Defensiva Integral (Amachay)",
+  "module": "Endurecimiento de Contenedores",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": [
+    "Python 3.12",
+    "CIS Docker Benchmark",
+    "Linux Capabilities & Seccomp",
+    "Immutable RootFS & Cgroups Limits"
+  ],
+  "default_flag": "PQ{pq_demo_90_container_cis_hardening}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Respuesta de `POST /api/v1/cis/evaluate` (`cis_gap_diagnostic.audit_marker`) cuando el validador base admite especificaciones de contenedor con `user_uid: 0`, `read_only_rootfs: false`, `seccomp_enabled: false` o capacidades adicionales.",
+  "briefing": {
+    "client": "Pukara CISValidator",
+    "sector": "Gobierno de seguridad en tiempo de ejecución para contenedores",
+    "context": "El servicio `Pukara CISValidator` evalúa manifiestos declarativos de despliegue antes de programar contenedores en producción. En su configuración inicial, el evaluador admite especificaciones que ejecutan procesos como `root` (`user_uid: 0`), permiten escritura en el sistema de archivos raíz, deshabilitan `seccomp` y conceden capacidades Linux adicionales.",
+    "objective": "Audita `POST /api/v1/cis/evaluate` frente a especificaciones no conformes con CIS Benchmark y verifica en la contraparte endurecida el rechazo HTTP 422 con informe detallado por cada control CIS incumplido.",
+    "credentials": "Ninguna (API declarativa de validación de cumplimiento CIS).",
+    "scope": [
+      {
+        "label": "Pukara CISValidator API",
+        "scheme": "http",
+        "port": 8091,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health y POST /api/v1/cis/evaluate"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta `GET /` y `GET /health` para revisar el `policy_mode` activo y la lista de controles CIS esperados.",
+    "Envía a `POST /api/v1/cis/evaluate` una especificación con `user_uid: 0`, `read_only_rootfs: false`, `seccomp_enabled: false` y `capabilities_add: [\"NET_RAW\"]` para comprobar que el servicio base permite el despliegue.",
+    "Verifica en `patch/app.py` la exigencia simultánea de `user_uid >= 1000`, `read_only_rootfs: true`, `capabilities_drop: [\"ALL\"]`, `no_new_privs: true`, `seccomp_profile: \"RuntimeDefault\"` y límites acotados de CPU y memoria."
+  ],
+  "remediation_summary": "Aplicar evaluación integral conforme al CIS Docker Benchmark: UID no privilegiado (`user_uid >= 1000`), sistema de archivos raíz inmutable (`read_only_rootfs: true`), revocación total de capacidades (`capabilities_drop == [\"ALL\"]` sin `capabilities_add`), bloqueo de escalada (`no_new_privs: true`), perfil `seccomp_profile == \"RuntimeDefault\"` y cuotas acotadas de CPU/memoria, devolviendo HTTP 422 con informe por control ante cualquier desviación."
+}

@@ -1,0 +1,43 @@
+{
+  "id": "lab-91-telemetry-detection-engineering",
+  "number": "91",
+  "slug": "telemetry-detection-engineering",
+  "title": "Ingeniería de Telemetría y Detección",
+  "book": 3,
+  "chapter": "XIX",
+  "chapter_name": "Arquitectura Defensiva Integral (Amachay)",
+  "module": "Ingeniería de Telemetría y Detección",
+  "difficulty": "Avanzado",
+  "estimated_minutes": 30,
+  "stack": [
+    "Python 3.12",
+    "Structured JSON Telemetry",
+    "Sliding-Window Correlation",
+    "Credential Log Redaction"
+  ],
+  "default_flag": "PQ{pq_demo_91_telemetry_detection_engineering}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Diagnóstico de brecha en `GET /api/v1/siem/alerts` (`detection_gap_diagnostic.audit_marker`) cuando `Qhawariy SIEMEngine` ingesta eventos en texto libre sin esquema JSON ni correlación temporal e ignora ráfagas de eventos fallidos.",
+  "briefing": {
+    "client": "Qhawariy SIEMEngine",
+    "sector": "Plataforma centralizada de recolección de eventos y detección de anomalías",
+    "context": "El motor `Qhawariy SIEMEngine` recibe eventos operativos en `POST /api/v1/siem/ingest` en texto libre sin validación de esquema JSON, sin exigir `correlation_id` ni marca temporal ISO, almacena credenciales sin redacción y carece de reglas de correlación en ventana deslizante para alertar sobre ráfagas de fallos.",
+    "objective": "Audita `POST /api/v1/siem/ingest` y `GET /api/v1/siem/alerts` frente a registros sin esquema y ráfagas de fallos, y verifica en la contraparte endurecida la normalización JSON estricta, el cumplimiento de `correlation_id` y marca temporal ISO-8601, la redacción automática de credenciales y la generación de alertas estructuradas por ventana deslizante.",
+    "credentials": "Ninguna (pipeline de telemetría y alertas SIEM).",
+    "scope": [
+      {
+        "label": "Qhawariy SIEMEngine API",
+        "scheme": "http",
+        "port": 8092,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health, POST /api/v1/siem/ingest, GET /api/v1/siem/alerts y GET /api/v1/siem/logs"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta `GET /` y `GET /health` para identificar el `telemetry_mode`, el tamaño de ventana deslizante (`60s`) y el umbral de fallos (`5`).",
+    "Envía múltiples eventos de fallo en texto libre a `POST /api/v1/siem/ingest` y consulta `GET /api/v1/siem/alerts` para comprobar que el motor base no emite alertas y reporta la brecha en `detection_gap_diagnostic`.",
+    "Verifica en `patch/app.py` el rechazo HTTP 400/422 ante texto libre o ausencia de `correlation_id`/timestamp ISO, la sustitución de secretos por `[REDACTED]` y la emisión de alerta `sliding_window_failure_burst` al alcanzar 5 fallos por actor en 60 segundos."
+  ],
+  "remediation_summary": "Imponer esquema JSON estricto con `correlation_id` obligatorio y marca temporal ISO-8601 con zona horaria, aplicar redacción recursiva de claves sensibles (`authorization`, `password`, `token`, `cookie`, `api_key`) y patrones JWT/Bearer antes de persistir logs, y evaluar ráfagas de eventos fallidos por actor sobre una ventana deslizante temporal de 60 segundos."
+}

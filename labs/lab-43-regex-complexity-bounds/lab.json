@@ -1,0 +1,38 @@
+{
+  "id": "lab-43-regex-complexity-bounds",
+  "number": "43",
+  "slug": "regex-complexity-bounds",
+  "title": "Complejidad Exponencial en Expresiones Regulares",
+  "book": 2,
+  "chapter": "VIII",
+  "chapter_name": "Sistemas Distribuidos Asíncronos (Chaski)",
+  "module": "Complejidad Exponencial en Expresiones Regulares",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": ["Python 3.12", "Regex Complexity", "Linear Thompson NFA"],
+  "default_flag": "PQ{pq_demo_43_regex_complexity_bounds}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Diagnóstico interno en GET /api/v1/validate/status cuando una evaluación en POST /api/v1/validate/pattern supera el umbral del presupuesto sintético de pasos.",
+  "briefing": {
+    "client": "Pacha Validator",
+    "sector": "Servicio de validación sintáctica mediante expresiones regulares",
+    "context": "El validador evalúa patrones suministrados sin verificar complejidad estructural ni acotar la longitud de entrada, modelando de forma segura el crecimiento exponencial de pasos de retroceso hasta agotar el presupuesto sintético.",
+    "objective": "Audita POST /api/v1/validate/pattern y GET /api/v1/validate/status para comprobar si el motor rechaza cuantificadores anidados, limita la longitud de entrada (<= 64) y garantiza complejidad lineal O(n).",
+    "credentials": "Ninguna (endpoint público de validación de patrones).",
+    "scope": [
+      {
+        "label": "Validador Pacha Validator",
+        "scheme": "http",
+        "port": 8043,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health, GET /api/v1/validate/status y POST /api/v1/validate/pattern"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / y GET /api/v1/validate/status para revisar el presupuesto sintético de pasos y el estado del motor.",
+    "Evalúa cómo responde POST /api/v1/validate/pattern cuando recibe {\"pattern\": \"<conceptual_placeholder>\", \"text\": \"<conceptual_placeholder>\"} con cuantificadores potencialmente ambiguos.",
+    "Comprueba en el parche que la longitud de entrada se limite a <= 64, se rechacen cuantificadores anidados y el autómata evalúe en tiempo lineal O(n)."
+  ],
+  "remediation_summary": "Acotar estrictamente la longitud de entrada (<= 64) y patrón, rechazar cuantificadores anidados, alternancias ambiguas repetidas y retro-referencias, y ejecutar la coincidencia mediante autómata finito determinista/Thompson NFA en tiempo lineal O(n)."
+}

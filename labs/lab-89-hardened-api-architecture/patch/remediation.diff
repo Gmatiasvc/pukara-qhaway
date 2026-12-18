@@ -1,0 +1,299 @@
+--- src/app.py	2026-12-17 22:40:25.722993281 -0500
++++ patch/app.py	2026-12-17 22:40:26.723019753 -0500
+@@ -1,4 +1,4 @@
+-"""Amachay CoreAPI — escenario base sin capa de defensa en profundidad."""
++"""Amachay CoreAPI endurecido — token HMAC, aislamiento multi-tenant, SQL '?' y DTO estricto."""
+ 
+ import base64
+ import hashlib
+@@ -6,12 +6,27 @@
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ import json
+ import os
++import re
+ import sqlite3
+ import threading
+ import time
+ 
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_89_hardened_api_architecture}")
+-HMAC_SECRET = b"test_secret_amachay_coreapi_89"
++HMAC_SECRET = os.environ.get("AMACHAY_HMAC_SECRET", "test_secret_amachay_coreapi_89").encode("utf-8")
++TOKEN_AUDIENCE = "amachay-coreapi"
++ALLOWED_ROLES = frozenset({"analyst", "auditor", "admin"})
++ALLOWED_SEARCH_FIELDS = frozenset({"query", "limit"})
++SAFE_QUERY_RE = re.compile(r"^[a-zA-Z0-9._ -]{1,64}$")
++TENANT_ID_RE = re.compile(r"^[a-z0-9-]{3,32}$")
++
++SECURITY_HEADERS = {
++    "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload",
++    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
++    "X-Content-Type-Options": "nosniff",
++    "Referrer-Policy": "no-referrer",
++    "Permissions-Policy": "geolocation=(), microphone=(), camera=()",
++    "Cache-Control": "no-store",
++    "X-Frame-Options": "DENY",
++}
+ 
+ DEMO_USERS = {
+     "analyst-alpha": {
+@@ -46,7 +61,7 @@
+             (1, "PRJ-ALPHA-01", "Monitoreo Perimetral Alpha", "tenant-alpha", "active", "internal", "Despliegue regional Alpha"),
+             (2, "PRJ-ALPHA-02", "Rotación TLS Alpha", "tenant-alpha", "active", "internal", "Certificados renovados"),
+             (3, "PRJ-BETA-01", "Auditoría Red Beta", "tenant-beta", "active", "confidential", "Segmentación VLAN Beta"),
+-            (4, "PRJ-VAULT-01", "Bóveda Criptográfica Privada", "tenant-vault", "restricted", "top-secret", FLAG),
++            (4, "PRJ-VAULT-01", "Bóveda Criptográfica Privada", "tenant-vault", "restricted", "top-secret", "custodia-interna-sellada"),
+         ],
+     )
+     conn.commit()
+@@ -57,53 +72,126 @@
+ DB_CONN = init_db()
+ 
+ 
+-def issue_demo_token(sub: str, tenant_id: str, role: str) -> str:
+-    payload = json.dumps(
+-        {"sub": sub, "tenant_id": tenant_id, "role": role, "exp": int(time.time()) + 300},
+-        separators=(",", ":"),
+-        sort_keys=True,
+-    ).encode("utf-8")
+-    b64 = base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
+-    sig = hmac.new(HMAC_SECRET, b64.encode("ascii"), hashlib.sha256).hexdigest()
+-    return f"{b64}.{sig}"
++def issue_token(sub: str, tenant_id: str, role: str = "analyst", exp_offset: int = 300) -> str:
++    """Emite un token compacto firmado con HMAC-SHA256."""
++    payload = {
++        "sub": sub,
++        "tenant_id": tenant_id,
++        "role": role,
++        "aud": TOKEN_AUDIENCE,
++        "exp": int(time.time()) + exp_offset,
++    }
++    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
++    b64_payload = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
++    sig = hmac.new(HMAC_SECRET, b64_payload.encode("ascii"), hashlib.sha256).hexdigest()
++    return f"{b64_payload}.{sig}"
++
++
++def verify_token(auth_header: str | None) -> dict:
++    """Verifica firma HMAC-SHA256 en tiempo constante, audiencia, expiración y claims obligatorios."""
++    if not isinstance(auth_header, str) or not auth_header.startswith("Bearer "):
++        raise ValueError("missing_bearer_token")
++    token = auth_header[7:].strip()
++    if "." not in token:
++        raise ValueError("malformed_token")
++    b64_payload, provided_sig = token.split(".", 1)
++    if not b64_payload or not provided_sig:
++        raise ValueError("malformed_token")
++
++    expected_sig = hmac.new(HMAC_SECRET, b64_payload.encode("ascii"), hashlib.sha256).hexdigest()
++    if not hmac.compare_digest(provided_sig, expected_sig):
++        raise ValueError("invalid_token_signature")
++
++    padding = "=" * (-len(b64_payload) % 4)
++    try:
++        claims = json.loads(base64.urlsafe_b64decode((b64_payload + padding).encode("ascii")).decode("utf-8"))
++    except (ValueError, json.JSONDecodeError) as exc:
++        raise ValueError("invalid_token_payload") from exc
++
++    if not isinstance(claims, dict):
++        raise ValueError("invalid_token_payload")
++    if claims.get("aud") != TOKEN_AUDIENCE:
++        raise ValueError("invalid_token_audience")
++
++    exp = claims.get("exp")
++    if isinstance(exp, bool) or not isinstance(exp, int) or int(time.time()) >= exp:
++        raise ValueError("token_expired")
++
++    sub = claims.get("sub")
++    tenant_id = claims.get("tenant_id")
++    role = claims.get("role")
++    if not isinstance(sub, str) or not sub.strip():
++        raise ValueError("invalid_token_subject")
++    if not isinstance(tenant_id, str) or not TENANT_ID_RE.fullmatch(tenant_id):
++        raise ValueError("invalid_token_tenant")
++    if not isinstance(role, str):
++        raise ValueError("invalid_token_role")
++
++    return claims
++
++
++def validate_search_dto(body: dict) -> tuple[str, int]:
++    """Valida el DTO de entrada rechazando campos adicionales y caracteres fuera de política."""
++    extra_keys = sorted(set(body.keys()) - ALLOWED_SEARCH_FIELDS)
++    if extra_keys:
++        raise ValueError(f"extra_fields_forbidden:{','.join(extra_keys)}")
++
++    raw_query = body.get("query")
++    if not isinstance(raw_query, str):
++        raise ValueError("invalid_query_type")
++    clean_query = raw_query.strip()
++    if not SAFE_QUERY_RE.fullmatch(clean_query):
++        raise ValueError("invalid_query_format")
++
++    limit = body.get("limit", 10)
++    if isinstance(limit, bool) or not isinstance(limit, int) or not (1 <= limit <= 50):
++        raise ValueError("invalid_limit")
++
++    return clean_query, limit
+ 
+ 
+-def search_projects_unhardened(
++def search_projects(
+     conn: sqlite3.Connection,
+     lock: threading.Lock,
++    tenant_id: str,
+     query: str,
+-    tenant_id: str | None,
+-    limit: int,
++    limit: int = 10,
+ ) -> list[dict]:
+-    # Defecto 1: omite filtro por tenant cuando no se envía y permite alterarlo desde el cliente
+-    where_parts = [f"(code LIKE '%{query}%' OR name LIKE '%{query}%')"]
+-    if tenant_id:
+-        where_parts.append(f"tenant_id = '{tenant_id}'")
+-
+-    # Defecto 2: formato SQL por concatenación de cadenas en lugar de marcadores '?'
+-    sql = (
+-        "SELECT id, code, name, tenant_id, status, classification, internal_notes "
+-        f"FROM projects WHERE {' AND '.join(where_parts)} ORDER BY id ASC LIMIT {limit}"
+-    )
++    """Ejecuta consulta SQLite parametrizada aislada por tenant_id y con proyección mínima."""
++    if not TENANT_ID_RE.fullmatch(tenant_id):
++        raise ValueError("invalid_token_tenant")
++    if not SAFE_QUERY_RE.fullmatch(query):
++        raise ValueError("invalid_query_format")
++    if isinstance(limit, bool) or not isinstance(limit, int) or not (1 <= limit <= 50):
++        raise ValueError("invalid_limit")
++
++    escaped_q = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
++    pattern = f"%{escaped_q}%"
+     with lock:
+-        rows = conn.execute(sql).fetchall()
++        rows = conn.execute(
++            """
++            SELECT id, code, name, status
++            FROM projects
++            WHERE tenant_id = ?
++              AND (code LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\')
++            ORDER BY id ASC
++            LIMIT ?
++            """,
++            (tenant_id, pattern, pattern, limit),
++        ).fetchall()
+ 
+-    # Defecto 3: devuelve todas las columnas internas sin proyección mínima de DTO
+     return [
+         {
+-            "id": r[0],
+-            "code": r[1],
+-            "name": r[2],
+-            "tenant_id": r[3],
+-            "status": r[4],
+-            "classification": r[5],
+-            "internal_notes": r[6],
++            "id": row[0],
++            "code": row[1],
++            "name": row[2],
++            "status": row[3],
+         }
+-        for r in rows
++        for row in rows
+     ]
+ 
+ 
+-class AmachayCoreAPIHandler(BaseHTTPRequestHandler):
++class PatchedAmachayCoreAPIHandler(BaseHTTPRequestHandler):
+     def log_message(self, format: str, *args) -> None:  # noqa: A002
+         return
+ 
+@@ -112,6 +200,8 @@
+         self.send_response(status)
+         self.send_header("Content-Type", "application/json; charset=utf-8")
+         self.send_header("Content-Length", str(len(raw)))
++        for header, value in SECURITY_HEADERS.items():
++            self.send_header(header, value)
+         self.end_headers()
+         self.wfile.write(raw)
+ 
+@@ -131,8 +221,8 @@
+                 {
+                     "status": "ok",
+                     "service": "amachay-coreapi",
+-                    "security_mode": "unhardened-baseline",
+-                    "query_mode": "string-format",
++                    "security_mode": "defense-in-depth",
++                    "query_mode": "parameterized-binding",
+                 },
+             )
+             return
+@@ -142,8 +232,9 @@
+                 {
+                     "service": "amachay-coreapi",
+                     "endpoints": ["/health", "/api/v1/auth/token", "/api/v1/projects/search"],
+-                    "demo_tenant": "tenant-alpha",
+-                    "query_mode": "string-format",
++                    "allowed_search_fields": sorted(ALLOWED_SEARCH_FIELDS),
++                    "dto_projection": ["id", "code", "name", "status"],
++                    "query_mode": "parameterized-binding",
+                 },
+             )
+             return
+@@ -159,34 +250,37 @@
+             username = body.get("username")
+             api_key = body.get("api_key")
+             user = DEMO_USERS.get(username) if isinstance(username, str) else None
+-            if user is None or api_key != user["api_key"]:
++            if user is None or not isinstance(api_key, str) or not hmac.compare_digest(api_key, user["api_key"]):
+                 self._json(401, {"error": "invalid_credentials"})
+                 return
+-            token = issue_demo_token(username, user["tenant_id"], user["role"])
++            token = issue_token(username, user["tenant_id"], user["role"])
+             self._json(200, {"access_token": token, "token_type": "Bearer", "tenant_id": user["tenant_id"]})
+             return
+ 
+         if self.path == "/api/v1/projects/search":
+-            query = str(body.get("query", ""))
+-            tenant_id = body.get("tenant_id")
+-            if tenant_id is not None and not isinstance(tenant_id, str):
+-                self._json(400, {"error": "invalid_tenant_id"})
++            try:
++                claims = verify_token(self.headers.get("Authorization"))
++            except ValueError as exc:
++                self._json(401, {"error": str(exc)})
++                return
++
++            if claims["role"] not in ALLOWED_ROLES:
++                self._json(403, {"error": "insufficient_role"})
+                 return
+-            raw_limit = body.get("limit", 20)
+-            limit = raw_limit if isinstance(raw_limit, int) and not isinstance(raw_limit, bool) and raw_limit > 0 else 20
+ 
+             try:
+-                items = search_projects_unhardened(DB_CONN, DB_LOCK, query, tenant_id, limit)
+-            except sqlite3.Error as exc:
+-                self._json(500, {"error": "database_error", "detail": str(exc)})
++                clean_query, limit = validate_search_dto(body)
++                items = search_projects(DB_CONN, DB_LOCK, claims["tenant_id"], clean_query, limit)
++            except ValueError as exc:
++                self._json(422, {"error": str(exc)})
+                 return
+ 
+             self._json(
+                 200,
+                 {
+-                    "security_mode": "unhardened-baseline",
++                    "security_mode": "defense-in-depth",
++                    "tenant_id": claims["tenant_id"],
+                     "count": len(items),
+-                    "accepted_extra_fields": sorted(set(body.keys()) - {"query", "limit"}),
+                     "items": items,
+                 },
+             )
+@@ -196,7 +290,7 @@
+ 
+ 
+ def main() -> None:
+-    ThreadingHTTPServer(("0.0.0.0", 8000), AmachayCoreAPIHandler).serve_forever()
++    ThreadingHTTPServer(("0.0.0.0", 8000), PatchedAmachayCoreAPIHandler).serve_forever()
+ 
+ 
+ if __name__ == "__main__":

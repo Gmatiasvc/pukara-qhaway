@@ -1,0 +1,38 @@
+{
+  "id": "lab-27-parameterized-sql",
+  "number": "27",
+  "slug": "parameterized-sql",
+  "title": "Consultas Parametrizadas en SQL",
+  "book": 1,
+  "chapter": "VI",
+  "chapter_name": "Inyección en Motores de Datos (Ch'uya)",
+  "module": "Consultas Parametrizadas en SQL",
+  "difficulty": "Básico",
+  "estimated_minutes": 20,
+  "stack": ["Python 3.12", "SQLite 3", "Parameterized SQL Binding"],
+  "default_flag": "PQ{pq_demo_27_parameterized_sql}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Tabla interna `service_metadata(key, val)` en SQLite en memoria accesible cuando `GET /api/v1/products?category=...` construye consultas SQL sin separación código/datos.",
+  "briefing": {
+    "client": "Qollqa Catalog",
+    "sector": "Catálogo comercial de productos con base relacional embebida",
+    "context": "El servicio `Qollqa Catalog` consulta una base `sqlite3` en memoria con la tabla pública `products(id, category, name, public)` y la tabla interna `service_metadata(key, val)`. Al concatenar el parámetro `category` directamente en una cadena f-string SQL, la entrada del cliente puede alterar la estructura sintáctica de la consulta.",
+    "objective": "Inspecciona `GET /` y `GET /health`, verifica las consultas nominales en `GET /api/v1/products?category=...` y comprueba en la contraparte defensiva la validación estricta de formato y el enlace parametrizado con `?`.",
+    "credentials": "Ninguna (endpoint público de consulta de catálogo).",
+    "scope": [
+      {
+        "label": "Catálogo Qollqa Catalog",
+        "scheme": "http",
+        "port": 8027,
+        "path": "/",
+        "notes": "Soporta `GET /health`, `GET /` y `GET /api/v1/products?category=...`"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta `GET /health` y `GET /` para identificar el `query_mode` activo y las categorías públicas disponibles.",
+    "Realiza una consulta nominal en `GET /api/v1/products?category=textiles` para observar que solo se devuelven productos con `public = 1`.",
+    "Comprueba en el parche que `category` cumpla estrictamente `^[a-z0-9_-]{1,32}$` y que SQLite ejecute `WHERE public = 1 AND category = ?` mediante enlace de parámetros."
+  ],
+  "remediation_summary": "Validar estrictamente el parámetro `category` contra la expresión regular `^[a-z0-9_-]{1,32}$` y separar de forma irreversible el árbol sintáctico SQL de los datos mediante consultas parametrizadas con marcadores `?` en `sqlite3`."
+}

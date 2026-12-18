@@ -1,0 +1,42 @@
+{
+  "id": "lab-72-microsegmentation-bastion",
+  "number": "72",
+  "slug": "microsegmentation-bastion",
+  "title": "Microsegmentación y Control de Bastiones",
+  "book": 3,
+  "chapter": "XV",
+  "chapter_name": "Segmentación y Tránsito en Red (Puriy)",
+  "module": "Microsegmentación y Control de Bastiones",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": [
+    "Python 3.12",
+    "Microsegmentation",
+    "Default-Deny Network Matrix"
+  ],
+  "default_flag": "PQ{pq_demo_72_microsegmentation_bastion}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Metadato de base de datos expuesto en POST /api/v1/network/route cuando la topología plana habilita conexiones directas hacia CORE_DB.",
+  "briefing": {
+    "client": "Puriy NetMatrix",
+    "sector": "Plano de control de segmentación de red corporativa",
+    "context": "El enrutador interno simula tránsito entre las zonas DMZ, APP, BASTION y CORE_DB en una topología plana sin matriz default-deny ni verificación MFA en sesiones administrativas.",
+    "objective": "Audita POST /api/v1/network/route para verificar si la zona CORE_DB queda aislada únicamente al origen APP en puerto 5432 o a sesiones BASTION con MFA verificado.",
+    "credentials": "Ninguna en el escenario base; el servicio endurecido exige token MFA firmado para sesiones desde BASTION.",
+    "scope": [
+      {
+        "label": "Puriy NetMatrix API",
+        "scheme": "http",
+        "port": 8072,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health, GET /api/v1/network/zones y POST /api/v1/network/route"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / y GET /api/v1/network/zones para revisar las zonas declaradas y la política activa.",
+    "Evalúa POST /api/v1/network/route con {\"source_zone\": \"<conceptual_placeholder>\", \"target_zone\": \"<conceptual_placeholder>\", \"port\": 5432} para observar si existen restricciones entre segmentos.",
+    "Verifica en la versión endurecida que CORE_DB rechace con 403 todo flujo distinto de APP:5432 o BASTION con token MFA verificado."
+  ],
+  "remediation_summary": "Imponer una matriz default-deny por zona y puerto que restrinja el acceso a CORE_DB exclusivamente desde APP en puerto 5432 o desde BASTION tras verificar un token MFA firmado con HMAC."
+}

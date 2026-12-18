@@ -1,0 +1,31 @@
+--- a/src/infra/dns/named.conf
++++ b/patch/infra/dns/named.conf
+@@ -1,5 +1,11 @@
++options {
++    allow-transfer { none; };
++};
++
++include "/etc/bind/keys/tsig-pukara-xfer.key";
++
+ zone "pukara.local" {
+     type master;
+     file "/etc/bind/zones/db.pukara.local";
+-    allow-transfer { any; };
++    allow-transfer { key "tsig-pukara-xfer"; };
+ };
+--- a/src/infra/dns/db.pukara.local
++++ b/patch/infra/dns/db.pukara.local
+@@ -3,3 +3,2 @@
+ ns1 IN A   127.0.0.10
+-ops-config IN A 127.0.0.11
+-legacy-docs.pukara.local. 300 IN CNAME retired-bucket.cloud-provider.example.
++; Registro legacy-docs retirado de forma sincronizada con la baja del recurso externo
+--- a/src/repo/.gitignore
++++ b/patch/repo/.gitignore
+@@ -1,2 +1,6 @@
+ __pycache__/
+ *.pyc
++.env
++.env.*
++*.pem
++*.key

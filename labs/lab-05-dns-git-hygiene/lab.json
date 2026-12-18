@@ -1,0 +1,38 @@
+{
+  "id": "lab-05-dns-git-hygiene",
+  "number": "05",
+  "slug": "dns-git-hygiene",
+  "title": "Gobernanza de Zonas DNS e Higiene en Repositorios",
+  "book": 1,
+  "chapter": "I",
+  "chapter_name": "Superficie de Exposición (Mask'ay)",
+  "module": "Gobernanza de Zonas DNS e Historiales",
+  "difficulty": "Básico",
+  "estimated_minutes": 25,
+  "stack": ["Python 3.12", "BIND9 Config Audit", "DNS / TSIG"],
+  "default_flag": "PQ{pq_demo_05_open_axfr_and_env_hygiene}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Endpoint de auditoría interna descubierto tras inspeccionar la zona DNS sin TSIG y el archivo `.env.sample` mal ignorado.",
+  "briefing": {
+    "client": "Qullqa Infra & DNS",
+    "sector": "Operación de infraestructura y registros DNS",
+    "context": "Durante una revisión defensiva de infraestructura como código (IaC), el servicio de auditoría de zona DNS permite transferencias de registros (`AXFR`) sin firma criptográfica TSIG y conserva registros `CNAME` huérfanos junto con archivos de configuración de despliegue expuestos.",
+    "objective": "Inspecciona el servicio de zona DNS para verificar si `AXFR` opera sin autenticación TSIG, identifica el registro interno expuesto junto al descriptor `.env` residual y valida la ruta de auditoría protegida para obtener la flag de verificación.",
+    "credentials": "Ninguna (auditoría de configuración externa sobre el plano DNS/HTTP).",
+    "scope": [
+      {
+        "label": "Servicio DNS / Auditoría IaC Qullqa",
+        "scheme": "http",
+        "port": 8005,
+        "path": "/",
+        "notes": "Simulador de zona BIND9, estado de registros `CNAME` y auditoría de higiene"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta `/` y `/dns/axfr?zone=pukara.local` en `http://<IP>:8005` para comprobar si la transferencia de zona responde sin clave TSIG.",
+    "Revisa los registros devueltos por la zona (`legacy-docs.pukara.local` y `ops-config.pukara.local`) y comprueba qué archivo residual sirve el host web (`/ops-config/env-backup`).",
+    "Usa el identificador de auditoría `X-Ops-Audit-Key` recuperado del respaldo mal excluido contra `/api/v1/ops/verify` para obtener la flag."
+  ],
+  "remediation_summary": "Establecer `allow-transfer { none; };` por defecto en `named.conf`, autorizar réplicas únicamente mediante `key \"tsig-pukara-xfer\"`, retirar registros `CNAME` huérfanos antes de dar de baja recursos y excluir `.env`, `.env.*`, `*.pem` y `*.key` en `.gitignore`."
+}

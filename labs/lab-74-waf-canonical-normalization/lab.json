@@ -1,0 +1,42 @@
+{
+  "id": "lab-74-waf-canonical-normalization",
+  "number": "74",
+  "slug": "waf-canonical-normalization",
+  "title": "Normalización Canónica frente a Filtros WAF",
+  "book": 3,
+  "chapter": "XV",
+  "chapter_name": "Segmentación y Tránsito en Red (Puriy)",
+  "module": "Normalización Canónica frente a Filtros WAF",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": [
+    "Python 3.12",
+    "WAF Normalization",
+    "posixpath & Percent-Decoding"
+  ],
+  "default_flag": "PQ{pq_demo_74_waf_canonical_normalization}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Respuesta del recurso protegido en POST /api/v1/waf/inspect cuando el filtro WAF evalúa coincidencia literal antes de decodificar y normalizar el backend.",
+  "briefing": {
+    "client": "Chaski EdgeWAF",
+    "sector": "Filtro perimetral de aplicaciones HTTP y pasarela de rutas",
+    "context": "El WAF perimetral aplica una regla de prefijo literal antes de decodificar secuencias porcentuales o normalizar mayúsculas y segmentos relativos, generando una discrepancia semántica con el enrutador backend.",
+    "objective": "Audita POST /api/v1/waf/inspect para verificar si la decodificación porcentual iterativa acotada y la normalización canónica con posixpath.normpath se ejecutan antes de evaluar los prefijos restringidos.",
+    "credentials": "Ninguna (endpoint simulado de inspección WAF).",
+    "scope": [
+      {
+        "label": "Chaski EdgeWAF API",
+        "scheme": "http",
+        "port": 8074,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health y POST /api/v1/waf/inspect"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / para revisar los prefijos restringidos declarados y el contrato de POST /api/v1/waf/inspect.",
+    "Evalúa cómo responde POST /api/v1/waf/inspect ante {\"request_path\": \"<conceptual_placeholder>\"} con variaciones léxicas antes del enrutamiento backend.",
+    "Comprueba en el parche el rechazo 400 ante doble codificación porcentual y el bloqueo 403 tras aplicar minúsculas, colapso de barras y posixpath.normpath."
+  ],
+  "remediation_summary": "Aplicar decodificación porcentual iterativa acotada rechazando doble codificación con 400, normalizar minúsculas y barras con posixpath.normpath antes del filtro WAF y evaluar los prefijos restringidos sobre la ruta canónica final."
+}

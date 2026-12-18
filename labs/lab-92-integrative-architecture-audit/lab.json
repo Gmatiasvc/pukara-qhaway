@@ -1,0 +1,43 @@
+{
+  "id": "lab-92-integrative-architecture-audit",
+  "number": "92",
+  "slug": "integrative-architecture-audit",
+  "title": "Estudio de Caso Integrador",
+  "book": 3,
+  "chapter": "XIX",
+  "chapter_name": "Arquitectura Defensiva Integral (Amachay)",
+  "module": "Estudio de Caso Integrador",
+  "difficulty": "Avanzado",
+  "estimated_minutes": 35,
+  "stack": [
+    "Python 3.12",
+    "HMAC Auth & Multi-Tenant Isolation",
+    "Parameterized SQLite",
+    "Signed Webhooks & SHA-256 Audit Chain"
+  ],
+  "default_flag": "PQ{pq_demo_92_integrative_architecture_audit}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Registro interno de configuración `ORD-CORE-999` (`tenant-core`) en `sqlite3` y respuesta de `POST /api/v1/events/webhook` sin firma verificada, expuestos cuando la plataforma monolítica omite verificación de inquilino en `/api/v1/orders`, parametrización SQL en `/api/v1/orders/search` y firma obligatoria en `/api/v1/events/webhook`.",
+  "briefing": {
+    "client": "Amachay PlatformSuite",
+    "sector": "Plataforma integradora multi-módulo (identidad, órdenes SQL, webhooks y trazabilidad)",
+    "context": "La suite monolítica `Amachay PlatformSuite` concentra gestión de órdenes por inquilino (`/api/v1/orders`), búsqueda en `sqlite3` (`/api/v1/orders/search`) y recepción de eventos asíncronos (`/api/v1/events/webhook`). En su diseño inicial permisivo carece de verificación de inquilino, construye SQL mediante formato de cadena, acepta webhooks sin firma ni protección contra repetición y omite trazabilidad criptográfica encadenada.",
+    "objective": "Audita todos los módulos de `Amachay PlatformSuite` y verifica en la arquitectura integradora endurecida (`patch/app.py`) el cumplimiento simultáneo de todos los invariantes: autenticación HMAC + aislamiento estricto de `tenant_id`, SQL parametrizado con `?`, firma HMAC + ventana temporal + nonce único en webhooks y cadena de auditoría verificable por SHA-256.",
+    "credentials": "Usuario demo `analyst-alpha` (`tenant-alpha`), clave API `pq_demo_alpha_key` en `POST /api/v1/auth/token`.",
+    "scope": [
+      {
+        "label": "Amachay PlatformSuite API",
+        "scheme": "http",
+        "port": 8093,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health, POST /api/v1/auth/token, GET /api/v1/orders, GET|POST /api/v1/orders/search, POST /api/v1/events/webhook y GET /api/v1/audit/chain"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta `GET /` y `GET /health` para revisar el `architecture_mode` y la superficie completa de endpoints.",
+    "Invoca `GET /api/v1/orders` sin filtro de inquilino o envía un evento sin firma a `POST /api/v1/events/webhook` para observar la exposición del marcador de configuración en el monolito base.",
+    "Verifica en `patch/app.py` que todos los invariantes operen en conjunto: token HMAC, aislamiento `tenant_id`, SQLite parametrizado `?`, webhook firmado con `X-Webhook-Timestamp` y `X-Webhook-Nonce` único, y verificación de integridad de `GET /api/v1/audit/chain`."
+  ],
+  "remediation_summary": "Integrar defensa en profundidad transversal en los cuatro planos de la plataforma: verificación criptográfica HMAC-SHA256 de tokens con aislamiento estricto por `tenant_id`, consultas SQLite parametrizadas con marcadores `?` y proyección mínima de DTO, verificación obligatoria de firma HMAC + ventana temporal de 300s + nonce único contra repetición en webhooks, cabeceras HTTP defensivas y registro de auditoría encadenado por SHA-256."
+}

@@ -1,0 +1,18 @@
+services:
+  dns-audit:
+    build:
+      context: ./src
+    container_name: pq-lab-05-dns-audit
+    environment:
+      - APP_MODE=vulnerable
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_05_open_axfr_and_env_hygiene}}
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8005:8000"
+    networks:
+      - pq-net-05
+    restart: unless-stopped
+
+networks:
+  pq-net-05:
+    name: pq-net-05
+    driver: bridge

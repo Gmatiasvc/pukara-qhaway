@@ -1,0 +1,38 @@
+{
+  "id": "lab-09-jwks-key-management",
+  "number": "09",
+  "slug": "jwks-key-management",
+  "title": "Gestión de Claves Asimétricas JWKS y Confusión de Algoritmo",
+  "book": 1,
+  "chapter": "II",
+  "chapter_name": "Autenticación Criptográfica (Rikch'ay)",
+  "module": "Gestión de Claves Asimétricas JWKS",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": ["Python 3.12", "JWKS / Keyring", "JWT Algorithm Pinning"],
+  "default_flag": "PQ{pq_demo_09_jwks_alg_confusion_kid}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Endpoint `/api/v1/federation/secret` protegido por verificador JWKS que mezcla claves públicas con HMAC.",
+  "briefing": {
+    "client": "Tampu Federation Hub",
+    "sector": "Federación de identidad B2B entre inquilinos",
+    "context": "El hub expone sus claves públicas en `/.well-known/jwks.json` para que socios verifiquen tokens asimétricos `RS256`. Sin embargo, el verificador interno despacha la verificación leyendo `alg` y `kid` directamente de la cabecera del token y alimenta la misma cadena de clave pública al verificador simétrico `HS256`.",
+    "objective": "Inspecciona el documento JWKS público en `/.well-known/jwks.json`, verifica si el endpoint federado permite confusión de algoritmo (`RS256` -> `HS256` usando la clave pública expuesta como secreto HMAC) o `kid` sin fijación de tipo, y extrae la flag.",
+    "credentials": "Ninguna (acceso al descriptor JWKS público).",
+    "scope": [
+      {
+        "label": "Hub JWKS Tampu",
+        "scheme": "http",
+        "port": 8009,
+        "path": "/.well-known/jwks.json",
+        "notes": "Publica claves activas y atiende `/api/v1/federation/secret`"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta `GET /.well-known/jwks.json` para observar `kid` (`tampu-rsa-2026`) y el material público `public_pem`.",
+    "El verificador vulnerable toma `header.alg` sin comprobar que coincida con el tipo de clave del `kid`, permitiendo firmar `HS256` usando el literal público `public_pem`.",
+    "Genera un token `HS256` con `kid: \"tampu-rsa-2026\"`, `role: \"federation_admin\"` firmado con `public_pem` y envíalo a `/api/v1/federation/secret`."
+  ],
+  "remediation_summary": "Rechazar cualquier cabecera dinámica `jku`, `x5u` y `jwk`, fijar un mapa estático `KEYRING[kid]` que vincule cada `kid` exclusivamente a su algoritmo asimétrico esperado y prohibir que claves públicas alimenten verificadores simétricos `HS*`."
+}

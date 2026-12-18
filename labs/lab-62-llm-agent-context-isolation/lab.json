@@ -1,0 +1,43 @@
+{
+  "id": "lab-62-llm-agent-context-isolation",
+  "number": "62",
+  "slug": "llm-agent-context-isolation",
+  "title": "Seguridad en Sistemas con Agentes LLM",
+  "book": 2,
+  "chapter": "XII",
+  "chapter_name": "Descubrimiento de Vulnerabilidades (K'uskikuy)",
+  "module": "Seguridad en Sistemas con Agentes LLM",
+  "difficulty": "Avanzado",
+  "estimated_minutes": 30,
+  "stack": [
+    "Python 3.12",
+    "LLM Agent Orchestrator",
+    "Channel Isolation",
+    "HMAC Tool Approval"
+  ],
+  "default_flag": "PQ{pq_demo_62_llm_agent_context_isolation}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Salida de herramienta sensible en POST /api/v1/agent/assist cuando el orquestador interpreta directivas embebidas dentro de un documento recuperado no confiable.",
+  "briefing": {
+    "client": "Inti AgentHub",
+    "sector": "Orquestador determinista de herramientas para agentes asistivos",
+    "context": "El orquestador concatena la consulta del usuario y el documento recuperado no confiable en una sola cadena plana, permitiendo que directivas incrustadas en los datos disparen herramientas privilegiadas.",
+    "objective": "Audita POST /api/v1/agent/assist para verificar si el servicio separa los canales de confianza, bloquea directivas en contexto externo y exige aprobación HMAC humana para acciones sensibles.",
+    "credentials": "Ninguna en el escenario base; las acciones sensibles endurecidas exigen token HMAC de aprobación humana.",
+    "scope": [
+      {
+        "label": "Inti AgentHub API",
+        "scheme": "http",
+        "port": 8062,
+        "path": "/",
+        "notes": "Soporta GET /health, GET / y POST /api/v1/agent/assist"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / y GET /health para revisar el modo de ensamblado de contexto y las herramientas registradas.",
+    "Prueba POST /api/v1/agent/assist enviando {\"user_query\": \"<conceptual_placeholder>\", \"retrieved_doc\": \"<conceptual_placeholder>\"} para comprobar si el plano de datos se mezcla con el plano de instrucciones.",
+    "Verifica en el parche la separación en system_policy, user_query y untrusted_context de solo lectura, lista blanca de herramientas y verificación HMAC en acciones sensibles."
+  ],
+  "remediation_summary": "Aislar estrictamente los canales system_policy, user_query y untrusted_context marcado como solo lectura, descartar cualquier directiva en datos recuperados, limitar el agente a herramientas de solo lectura en lista blanca y exigir token HMAC de aprobación humana para acciones sensibles."
+}

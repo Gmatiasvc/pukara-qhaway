@@ -1,0 +1,42 @@
+{
+  "id": "lab-82-kubernetes-plane-hardening",
+  "number": "82",
+  "slug": "kubernetes-plane-hardening",
+  "title": "Endurecimiento del Plano Kubernetes",
+  "book": 3,
+  "chapter": "XVII",
+  "chapter_name": "Infraestructura Nativa de Nube (Phuyu)",
+  "module": "Endurecimiento del Plano Kubernetes",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": [
+    "Python 3.12",
+    "Kubernetes Admission Control",
+    "PodSecurity Restricted & RBAC"
+  ],
+  "default_flag": "PQ{pq_demo_82_kubernetes_plane_hardening}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Secreto del clúster expuesto en POST /api/v1/k8s/admit cuando el controlador de admisión acepta cargas privilegiadas, ServiceAccount default o vinculaciones cluster-admin.",
+  "briefing": {
+    "client": "Kuntur K8sAdmission",
+    "sector": "Controlador de admisión y validación de manifiestos en clústeres Kubernetes",
+    "context": "El webhook de admisión admite manifiestos con contenedores privilegiados, montaje automático de tokens de cuenta de servicio y vinculación de cluster-admin sobre la cuenta default.",
+    "objective": "Audita POST /api/v1/k8s/admit para comprobar si el controlador impone el perfil PodSecurity restricted, deshabilita el montaje innecesario de tokens y rechaza con 403 la cuenta default y vinculaciones amplias de clúster.",
+    "credentials": "Ninguna (simulador declarativo de admisión Kubernetes).",
+    "scope": [
+      {
+        "label": "Kuntur K8sAdmission API",
+        "scheme": "http",
+        "port": 8082,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health y POST /api/v1/k8s/admit"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / y GET /health para revisar el esquema esperado del manifiesto.",
+    "Evalúa POST /api/v1/k8s/admit con {\"namespace\": \"<conceptual_placeholder>\", \"service_account\": \"<conceptual_placeholder>\", \"role_bindings\": [], \"security_context\": {}} para observar la política permisiva.",
+    "Verifica en el parche el cumplimiento estricto de PodSecurity restricted y el rechazo con 403 de la cuenta default y vinculaciones de clúster."
+  ],
+  "remediation_summary": "Aplicar el perfil PodSecurity restricted (run_as_non_root=True, allow_privilege_escalation=False, capabilities_drop=[\"ALL\"], seccomp_profile=\"RuntimeDefault\", privileged=False), desactivar el montaje automático de tokens y rechazar con HTTP 403 tanto default ServiceAccount como vinculaciones RBAC amplias o a nivel de clúster."
+}

@@ -1,0 +1,17 @@
+services:
+  app:
+    build:
+      context: ./src
+    container_name: pq-lab-34-app
+    environment:
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_34_isolated_subprocess_args}}
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8034:8000"
+    networks:
+      - pq-net-34
+    restart: unless-stopped
+
+networks:
+  pq-net-34:
+    name: pq-net-34
+    driver: bridge

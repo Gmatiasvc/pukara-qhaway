@@ -1,0 +1,138 @@
+--- src/app.py	2026-12-17 22:42:25.222095244 -0500
++++ patch/app.py	2026-12-17 22:42:25.258096160 -0500
+@@ -1,34 +1,69 @@
+-"""Tambo ArtifactScanner — escenario base basado únicamente en extensión de archivo."""
++"""Tambo ArtifactScanner endurecido — motor declarativo estilo YARA independiente de extensión."""
+ 
+ import base64
++from collections import Counter
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ import json
++import math
+ import os
+ 
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_88_yara_artifact_classification}")
+-ALLOWED_EXTENSIONS = (".txt", ".png")
+-
+-
+-class NaiveExtensionScanner:
+-    def __init__(self) -> None:
+-        self.accepted_count = 0
+-
+-    def classify(self, filename: str, raw_bytes: bytes) -> dict:
+-        lower = filename.lower()
+-        clean = lower.endswith(ALLOWED_EXTENSIONS)
+-        if clean:
+-            self.accepted_count += 1
+-        return {
+-            "filename": filename,
+-            "byte_length": len(raw_bytes),
+-            "verdict": "clean_by_extension" if clean else "rejected_extension",
+-            "content_inspected": False,
++MAX_SCAN_BYTES = 65536
++HIGH_ENTROPY_THRESHOLD = 7.2
++STRUCTURAL_MARKERS = (
++    b"PQ_ANOMALY_TAG",
++    b"UNVERIFIED_BLOB_V1",
++    b"RUNTIME_OVERRIDE",
++)
++ALLOWED_MAGIC = {
++    ".txt": None,
++    ".png": b"\x89PNG\r\n\x1a\n",
++}
++
++
++def shannon_entropy(data: bytes) -> float:
++    if not data:
++        return 0.0
++    total = len(data)
++    counts = Counter(data)
++    return -sum((c / total) * math.log2(c / total) for c in counts.values())
++
++
++def evaluate_yara_rules(filename: str, raw_bytes: bytes) -> tuple[bool, dict]:
++    if not raw_bytes or len(raw_bytes) > MAX_SCAN_BYTES:
++        return False, {"rule": "size_boundary_check", "reason": "empty_or_oversized"}
++
++    indicators: list[str] = []
++    if raw_bytes.startswith((b"\x7fELF", b"MZ")):
++        indicators.append("binary_executable_header")
++
++    matched_markers = [m.decode("ascii", errors="replace") for m in STRUCTURAL_MARKERS if m in raw_bytes]
++    indicators.extend(f"marker:{m}" for m in matched_markers)
++
++    entropy = shannon_entropy(raw_bytes)
++    if entropy >= HIGH_ENTROPY_THRESHOLD and len(raw_bytes) >= 128:
++        indicators.append("high_entropy_packed_region")
++
++    # Regla YARA declarativa: coincidencia si hay 2+ indicadores o cabecera ejecutable
++    if "binary_executable_header" in indicators or len(indicators) >= 2:
++        return False, {
++            "rule": "Anomalous_Disguised_Artifact",
++            "matched_indicators": indicators,
++            "entropy": round(entropy, 3),
+         }
+ 
++    ext = "." + filename.lower().rsplit(".", 1)[-1] if "." in filename else ""
++    if ext not in ALLOWED_MAGIC:
++        return False, {"rule": "extension_allowlist", "reason": "unsupported_extension"}
++    expected_magic = ALLOWED_MAGIC[ext]
++    if expected_magic is not None and not raw_bytes.startswith(expected_magic):
++        return False, {"rule": "Header_Mismatch", "reason": "magic_bytes_mismatch"}
++    if ext == ".txt" and any(b == 0 for b in raw_bytes):
++        return False, {"rule": "Text_NullByte_Guard", "reason": "non_text_binary_content"}
++
++    return True, {"rule": "Clean_Verified_Artifact", "entropy": round(entropy, 3), "matched_indicators": []}
+ 
+-class ArtifactScannerHandler(BaseHTTPRequestHandler):
+-    scanner = NaiveExtensionScanner()
+ 
++class PatchedArtifactScannerHandler(BaseHTTPRequestHandler):
+     def log_message(self, format: str, *args) -> None:  # noqa: A002
+         return
+ 
+@@ -51,13 +86,7 @@
+ 
+     def do_GET(self) -> None:  # noqa: N802
+         if self.path == "/health":
+-            self._json(200, {"status": "ok", "service": "tambo-artifactscanner", "mode": "extension-only"})
+-            return
+-        if self.path == "/":
+-            self._json(200, {"service": "tambo-artifactscanner", "allowed_extensions": list(ALLOWED_EXTENSIONS)})
+-            return
+-        if self.path == "/api/v1/scanner/bypass-diag":
+-            self._json(200, {"mode": "extension-only", "accepted": self.scanner.accepted_count, "diag_flag": FLAG})
++            self._json(200, {"status": "ok", "service": "tambo-artifactscanner", "mode": "yara-structural-rules"})
+             return
+         self._json(404, {"error": "not_found"})
+ 
+@@ -69,21 +98,22 @@
+         if body is None:
+             self._json(400, {"error": "invalid_json"})
+             return
+-        filename = str(body.get("filename", ""))
+-        data_b64 = str(body.get("data_b64", ""))
++        filename = body.get("filename")
++        data_b64 = body.get("data_b64")
++        if not isinstance(filename, str) or not isinstance(data_b64, str):
++            self._json(400, {"error": "invalid_schema"})
++            return
+         try:
+             raw_bytes = base64.b64decode(data_b64.encode("ascii"), validate=True)
+         except Exception:
+             self._json(400, {"error": "invalid_base64"})
+             return
+-        result = self.scanner.classify(filename, raw_bytes)
+-        if result["verdict"] == "clean_by_extension":
+-            result["diag_flag"] = FLAG
+-        self._json(200, result)
++        clean, detail = evaluate_yara_rules(filename, raw_bytes)
++        self._json(200 if clean else 422, {"clean": clean, "detail": detail})
+ 
+ 
+ def main() -> None:
+-    ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", "8000"))), ArtifactScannerHandler).serve_forever()
++    ThreadingHTTPServer(("0.0.0.0", int(os.environ.get("PORT", "8000"))), PatchedArtifactScannerHandler).serve_forever()
+ 
+ 
+ if __name__ == "__main__":

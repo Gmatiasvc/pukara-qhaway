@@ -1,0 +1,19 @@
+services:
+  app:
+    build:
+      context: ./src
+    container_name: pq-lab-23-app
+    environment:
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_23_oauth2_pkce}}
+    volumes:
+      - ./patch/app.py:/app/app.py:ro
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8023:8000"
+    networks:
+      - pq-net-23
+    restart: unless-stopped
+
+networks:
+  pq-net-23:
+    name: pq-net-23
+    driver: bridge

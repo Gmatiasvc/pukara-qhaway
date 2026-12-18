@@ -1,0 +1,18 @@
+--- a/src/nginx-tls-revocation.conf
++++ b/patch/nginx-tls-revocation.conf
+@@ -4,5 +4,10 @@
++    ssl_trusted_certificate /etc/ssl/certs/ca-chain.pem;
+     ssl_stapling on;
+-    ssl_stapling_verify off;
+-    proxy_ssl_verify off;
++    ssl_stapling_verify on;
++    resolver 127.0.0.11 valid=300s ipv6=off;
++    proxy_ssl_verify on;
+--- a/src/app.py
++++ b/patch/app.py
+@@ -37,5 +55,5 @@
+-        # Defecto: fail-open acepta seriales revocados o grapa nula/expirada
++        ok, reason = verify_ocsp_fail_closed(str(body.get("cert_serial", "")), body.get("ocsp_staple"))
++        if not ok:
++            self._json(403, {"error": reason})
++            return

@@ -1,0 +1,17 @@
+services:
+  app:
+    build:
+      context: ./src
+    container_name: pq-lab-90-app
+    environment:
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_90_container_cis_hardening}}
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8091:8000"
+    networks:
+      - pq-net-90
+    restart: unless-stopped
+
+networks:
+  pq-net-90:
+    name: pq-net-90
+    driver: bridge

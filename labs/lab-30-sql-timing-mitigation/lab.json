@@ -1,0 +1,38 @@
+{
+  "id": "lab-30-sql-timing-mitigation",
+  "number": "30",
+  "slug": "sql-timing-mitigation",
+  "title": "Mitigación de Canales Temporales SQL",
+  "book": 1,
+  "chapter": "VI",
+  "chapter_name": "Inyección en Motores de Datos (Ch'uya)",
+  "module": "Mitigación de Canales Temporales SQL",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": ["Python 3.12", "SQLite3", "VM Opcode Progress Handler"],
+  "default_flag": "PQ{pq_demo_30_sql_timing_mitigation}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Columna privada note de la tabla audit_records en Suyay Audit, inferible mediante diferencias en elapsed_ms cuando una consulta sin parametrizar evalúa COMPUTE_WEIGHT(n).",
+  "briefing": {
+    "client": "Suyay Audit",
+    "sector": "Repositorio de registros y trazabilidad de auditoría",
+    "context": "El servicio de consulta de registros construye sentencias SQL sin parametrizar sobre el parámetro ref, registra la función auxiliar COMPUTE_WEIGHT(n) en SQLite y reporta elapsed_ms en la respuesta JSON, exponiendo un canal temporal medible.",
+    "objective": "Audita GET /api/v1/records/lookup para verificar si el motor elimina funciones de pausa, parametriza consultas, valida ref y acota los opcodes de la VM SQLite.",
+    "credentials": "Ninguna (referencias públicas nominales: AUD-100, AUD-200).",
+    "scope": [
+      {
+        "label": "Servicio Suyay Audit",
+        "scheme": "http",
+        "port": 8030,
+        "path": "/",
+        "notes": "Soporta GET /health, GET / y GET /api/v1/records/lookup?ref=..."
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / para revisar los endpoints activos y las referencias nominales de auditoría.",
+    "Observa cómo cambia elapsed_ms en GET /api/v1/records/lookup?ref=<conceptual_placeholder> cuando el predicado SQL invoca COMPUTE_WEIGHT(n).",
+    "Verifica en el parche la omisión de funciones de pausa, la validación ^[A-Z0-9-]{3,24}$, la consulta WHERE ref = ? y el límite de opcodes en set_progress_handler."
+  ],
+  "remediation_summary": "Validar ref con ^[A-Z0-9-]{3,24}$, usar consultas parametrizadas (WHERE ref = ?), omitir funciones de pausa en SQLite e instalar conn.set_progress_handler con presupuesto estricto de opcodes VM."
+}

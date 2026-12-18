@@ -1,0 +1,38 @@
+{
+  "id": "lab-10-session-entropy",
+  "number": "10",
+  "slug": "session-entropy",
+  "title": "Entropía CSPRNG y Rotación de Sesiones",
+  "book": 1,
+  "chapter": "II",
+  "chapter_name": "Autenticación Criptográfica (Rikch'ay)",
+  "module": "Entropía y Ciclo de Vida de Sesiones",
+  "difficulty": "Básico",
+  "estimated_minutes": 20,
+  "stack": ["Python 3.12", "Session Store", "CSPRNG / Cookie Security"],
+  "default_flag": "PQ{pq_demo_10_predictable_sequential_sid}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Panel administrativo `/api/v1/admin/panel` accesible con el identificador secuencial predecible de sesión.",
+  "briefing": {
+    "client": "Chakana Banking QA",
+    "sector": "Banca digital de pruebas",
+    "context": "El gestor de sesiones asigna identificadores secuenciales de tipo `SID-000100x` sin generador criptográfico y conserva el mismo `session_id` previo al login cuando el usuario se autentica.",
+    "objective": "Inicializa una sesión anónima o inicia sesión con tus credenciales de prueba para observar el formato y secuencia de tu `session_id`, deduce el identificador contiguo de la sesión administrativa activa y consulta `/api/v1/admin/panel`.",
+    "credentials": "Cuenta estándar: `analista` / `pq_demo_chakana_2026`.",
+    "scope": [
+      {
+        "label": "Servicio de Sesiones Chakana",
+        "scheme": "http",
+        "port": 8010,
+        "path": "/",
+        "notes": "Soporta `/api/v1/session/init`, `/api/v1/auth/login` y `/api/v1/admin/panel`"
+      }
+    ]
+  },
+  "hints": [
+    "Haz `GET /api/v1/session/init` o `POST /api/v1/auth/login` con `analista` y observa la cookie `session_id` emitida (por ejemplo `SID-0001002`).",
+    "La sesión administrativa inicializada al arrancar el contenedor ocupa el número inmediatamente anterior (`SID-0001001`).",
+    "Envía `Cookie: session_id=SID-0001001` en `GET /api/v1/admin/panel` para obtener la flag."
+  ],
+  "remediation_summary": "Generar identificadores de al menos 256 bits con `secrets.token_urlsafe(32)`, usar prefijo `__Host-sid` (`HttpOnly; Secure; SameSite=Lax; Path=/`), invalidar y rotar atómicamente la sesión previa durante el login e imponer TTL estricto."
+}

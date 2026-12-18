@@ -1,0 +1,38 @@
+{
+  "id": "lab-40-http-framing-consistency",
+  "number": "40",
+  "slug": "http-framing-consistency",
+  "title": "Consistencia de Enmarcado HTTP",
+  "book": 2,
+  "chapter": "VII",
+  "chapter_name": "Fronteras de Ejecución en Servidor (Yaykuy)",
+  "module": "Consistencia de Enmarcado HTTP",
+  "difficulty": "Avanzado",
+  "estimated_minutes": 30,
+  "stack": ["Python 3.12", "HTTP/1.1 Framing", "RFC 9112"],
+  "default_flag": "PQ{pq_demo_40_http_framing_consistency}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Respuesta del servicio interno /internal/audit cuando la discrepancia de enmarcado entre borde y backend desincroniza la frontera del mensaje en POST /api/v1/proxy/forward.",
+  "briefing": {
+    "client": "Pukara EdgeProxy",
+    "sector": "Proxy inverso perimetral y pasarela de microservicios",
+    "context": "El parser de borde delimita el cuerpo usando Content-Length mientras que el servidor trasero prioriza Transfer-Encoding cuando ambos encabezados coexisten, generando ambigüedad en las fronteras de mensajes HTTP/1.1.",
+    "objective": "Audita POST /api/v1/proxy/forward para verificar si el proxy rechaza encabezados de enmarcado ambiguos conforme a RFC 9112 o permite desincronización entre borde y backend.",
+    "credentials": "Ninguna (simulador de pasarela HTTP; la ruta /internal/audit está bloqueada por ACL en el borde).",
+    "scope": [
+      {
+        "label": "Simulador Pukara EdgeProxy",
+        "scheme": "http",
+        "port": 8040,
+        "path": "/",
+        "notes": "Soporta GET /, POST /api/v1/proxy/forward y protege /internal/audit"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / para revisar las rutas públicas permitidas y el prefijo restringido en la ACL de borde.",
+    "Observa cómo procesa POST /api/v1/proxy/forward una petición {\"raw_request\": \"<conceptual_placeholder>\"} que combina Content-Length y Transfer-Encoding.",
+    "Comprueba en el parche que RFC 9112 devuelva 400 Bad Request ante coexistencia CL/TE o valores Content-Length duplicados inconsistentes."
+  ],
+  "remediation_summary": "Aplicar validación estricta RFC 9112 en borde y backend rechazando con 400 Bad Request la coexistencia de Content-Length y Transfer-Encoding, Content-Length duplicados inconsistentes o Transfer-Encoding no canónico."
+}

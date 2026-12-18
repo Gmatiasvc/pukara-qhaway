@@ -1,0 +1,42 @@
+--- a/src/nginx/nginx.conf
++++ b/patch/nginx.conf
+@@ -8,7 +8,10 @@
+     sendfile      on;
+ 
+-    # Defecto 1: expone versión exacta de Nginx en cabecera Server y páginas de error
+-    server_tokens on;
++    # Remediación: suprimir versión de Nginx y cabeceras del backend
++    server_tokens off;
++    proxy_hide_header X-Powered-By;
++    proxy_hide_header Server;
++    proxy_hide_header X-Telemetry-Node;
+ 
+     server {
+         listen 80;
+--- a/src/telemetry/internal_metrics_socket.py
++++ b/patch/internal_metrics_socket.py
+@@ -4,17 +4,16 @@
+ import socket
+ import threading
+ 
+-BIND_HOST = os.environ.get("TELEMETRY_BIND", "0.0.0.0")
++BIND_HOST = "127.0.0.1"
+ BIND_PORT = int(os.environ.get("TELEMETRY_PORT", "9100"))
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_01_wildcard_socket_exposed}")
+-
+-BANNER = (
+-    b"Pukara-Telemetry/2.4.1 Python/3.12.2 PostgreSQL/16.1\r\n"
+-    b"Commands: STATUS | DUMP | HELP | QUIT\r\n"
+-)
++BANNER = b"OK\r\n"
+ 
+ def start_telemetry_daemon(host: str = BIND_HOST, port: int = BIND_PORT) -> socket.socket:
+-    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
++    if host != "127.0.0.1":
++        raise ValueError(f"Interfaz no autorizada: {host}")
++    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+-    srv.bind((host, port))
++    srv.bind(("127.0.0.1", port))
+     srv.listen(16)
+     return srv

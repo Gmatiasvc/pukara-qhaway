@@ -1,0 +1,17 @@
+services:
+  vault:
+    build:
+      context: ./src
+    container_name: pq-lab-07-vault
+    volumes:
+      - ./patch/app.py:/app/app.py:ro
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8007:8000"
+    networks:
+      - pq-net-07
+    restart: unless-stopped
+
+networks:
+  pq-net-07:
+    name: pq-net-07
+    driver: bridge

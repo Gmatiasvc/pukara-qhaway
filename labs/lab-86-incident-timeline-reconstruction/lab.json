@@ -1,0 +1,38 @@
+{
+  "id": "lab-86-incident-timeline-reconstruction",
+  "number": "86",
+  "slug": "incident-timeline-reconstruction",
+  "title": "Reconstrucción Cronológica de Incidentes",
+  "book": 3,
+  "chapter": "XVIII",
+  "chapter_name": "Forense Digital e Instrumentación (Qhawariy)",
+  "module": "Reconstrucción Cronológica de Incidentes",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": ["Python 3.12", "Hash-Chained Audit Log", "MACB Timeline"],
+  "default_flag": "PQ{pq_demo_86_incident_timeline_reconstruction}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Bitácora mutable (`GET /api/v1/timeline/verify`) sin encadenamiento criptográfico ni validación de marcas MACB.",
+  "briefing": {
+    "client": "Quipu AuditChain",
+    "sector": "Registros inmutables y correlación cronológica forense",
+    "context": "La bitácora operativa permite modificar registros históricos sin invalidar una cadena de hashes ni comprobar monotonicidad de marcas MACB.",
+    "objective": "Valida la diferencia entre la bitácora mutable y la cadena append-only con hashes SHA-256 enlazados y monotonicidad temporal.",
+    "credentials": "Ninguna (servicio de auditoría de línea temporal).",
+    "scope": [
+      {
+        "label": "Quipu AuditChain",
+        "scheme": "http",
+        "port": 8086,
+        "path": "/",
+        "notes": "Soporta `/api/v1/timeline/append`, `/api/v1/timeline/modify` y `/api/v1/timeline/verify`"
+      }
+    ]
+  },
+  "hints": [
+    "Inspecciona `GET /api/v1/timeline/verify` en la línea base para observar el estado de inmutabilidad.",
+    "Intenta modificar una entrada pasada en `POST /api/v1/timeline/modify`.",
+    "Compara con el parche donde las alteraciones históricas quedan bloqueadas y la cadena SHA-256 detecta cualquier inconsistencia."
+  ],
+  "remediation_summary": "Aplicar bitácora exclusivamente append-only donde cada registro incluye el hash SHA-256 del registro anterior y exigir marcas temporales MACB no decrecientes."
+}

@@ -1,0 +1,17 @@
+services:
+  gateway:
+    build:
+      context: ./src
+    container_name: pq-lab-08-gateway
+    volumes:
+      - ./patch/app.py:/app/app.py:ro
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8008:8000"
+    networks:
+      - pq-net-08
+    restart: unless-stopped
+
+networks:
+  pq-net-08:
+    name: pq-net-08
+    driver: bridge

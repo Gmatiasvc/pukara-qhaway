@@ -1,0 +1,18 @@
+--- a/src/app.py
++++ b/patch/app.py
+@@ -7,3 +7,17 @@
+-LEGACY_STATIC_KEY = "pq_demo_urqu_legacy_2024"
++KEYRING = {
++    "k-2024-legacy": {"secret": "pq_demo_urqu_legacy_2024", "state": "revoked", "expires_at": 0},
++    "k-2026-01": {"secret": ..., "state": "grace", ...},
++    "k-2026-02": {"secret": ..., "state": "active", ...},
++}
++
++def verify_versioned_key(key_id: str, token: str) -> tuple[bool, str]:
++    ...  # Rechaza claves revocadas/expiradas y compara con hmac.compare_digest
+@@ -36,4 +48,5 @@
+-            if tok != LEGACY_STATIC_KEY:
+-                self._json(401, {"error": "invalid_service_key"})
++            ok, reason = verify_versioned_key(key_id, tok)
++            if not ok:
++                self._json(401, {"error": reason})

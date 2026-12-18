@@ -1,0 +1,42 @@
+{
+  "id": "lab-65-checked-integer-sizing",
+  "number": "65",
+  "slug": "checked-integer-sizing",
+  "title": "Desbordamientos Enteros en Dimensionamiento",
+  "book": 3,
+  "chapter": "XIII",
+  "chapter_name": "Integridad del Montículo Dinámico (Ukhupi)",
+  "module": "Desbordamientos Enteros en Dimensionamiento",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 20,
+  "stack": [
+    "Python 3.12",
+    "Checked Arithmetic",
+    "Buffer Capacity Bounds"
+  ],
+  "default_flag": "PQ{pq_demo_65_checked_integer_sizing}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Estado inconsistente expuesto en GET /api/v1/buffer/status tras reservar en POST /api/v1/buffer/allocate con un producto truncado a 32 bits.",
+  "briefing": {
+    "client": "Kuntur BufferSizer",
+    "sector": "Cálculo de capacidad para arreglos dinámicos",
+    "context": "El calculador de tamaño emula aritmética entera sin signo de 32 bits sin verificar desbordamientos al multiplicar cantidad de elementos por tamaño unitario, generando asignaciones insuficientes respecto al conteo declarado.",
+    "objective": "Audita POST /api/v1/buffer/allocate y GET /api/v1/buffer/status para verificar si el dimensionamiento valida rangos y previene desbordamientos aritméticos.",
+    "credentials": "Ninguna (endpoint interno de cálculo de reservas).",
+    "scope": [
+      {
+        "label": "Kuntur BufferSizer API",
+        "scheme": "http",
+        "port": 8065,
+        "path": "/",
+        "notes": "Soporta GET /health, GET /, POST /api/v1/buffer/allocate y GET /api/v1/buffer/status"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / para revisar la arquitectura declarada de enteros y los parámetros esperados.",
+    "Evalúa el comportamiento de POST /api/v1/buffer/allocate cuando el producto count * item_size supera el ancho de palabra de 32 bits y observa la respuesta de GET /api/v1/buffer/status.",
+    "En la versión endurecida, verifica enteros positivos estrictos, comprobación previa por división entera respecto a MAX_BUFFER_BYTES y rechazo HTTP 400 ante cotas excedidas."
+  ],
+  "remediation_summary": "Exigir enteros positivos estrictos (excluyendo booleanos), comprobar ausencia de desbordamiento sobre enteros arbitrarios de Python antes de multiplicar (item_size > 0 and count <= MAX_BUFFER_BYTES // item_size) y devolver HTTP 400 cuando se exceda MAX_BUFFER_BYTES."
+}

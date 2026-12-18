@@ -1,0 +1,17 @@
+services:
+  app:
+    build:
+      context: ./src
+    container_name: pq-lab-53-app
+    environment:
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_53_mobile_gateway_hardening}}
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8053:8000"
+    networks:
+      - pq-net-53
+    restart: unless-stopped
+
+networks:
+  pq-net-53:
+    name: pq-net-53
+    driver: bridge

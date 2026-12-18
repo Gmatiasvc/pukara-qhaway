@@ -1,0 +1,19 @@
+services:
+  app:
+    build:
+      context: ./src
+    container_name: pq-lab-70-app
+    environment:
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_70_container_daemon_isolation}}
+    volumes:
+      - ./patch/app.py:/app/app.py:ro
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8070:8000"
+    networks:
+      - pq-net-70
+    restart: unless-stopped
+
+networks:
+  pq-net-70:
+    name: pq-net-70
+    driver: bridge

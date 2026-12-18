@@ -1,0 +1,6 @@
+; infra/dns/zones/db.pukara.local (zona depurada)
+$TTL 300
+@   IN SOA ns1.pukara.local. hostmaster.pukara.local. (2026121702 3600 600 86400 300)
+    IN NS  ns1.pukara.local.
+ns1 IN A   127.0.0.10
+; Registro legacy-docs retirado de forma sincronizada con la baja del recurso externo

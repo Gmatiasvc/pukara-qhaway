@@ -1,0 +1,29 @@
+services:
+  app:
+    build:
+      context: ./src/app
+    container_name: pq-lab-02-app
+    environment:
+      - ADMIN_DIAGNOSTICS_TOKEN=pq_demo_diag_token_9f3a
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_02_leaked_env_and_admin_plane}}
+    networks:
+      - pq-net-02
+    restart: unless-stopped
+
+  nginx:
+    build:
+      context: ./src
+      dockerfile: nginx/Dockerfile
+    container_name: pq-lab-02-nginx
+    depends_on:
+      - app
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8002:80"
+    networks:
+      - pq-net-02
+    restart: unless-stopped
+
+networks:
+  pq-net-02:
+    name: pq-net-02
+    driver: bridge

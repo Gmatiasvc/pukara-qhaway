@@ -1,0 +1,128 @@
+--- src/app.py	2026-12-17 22:30:29.724733667 -0500
++++ patch/app.py	2026-12-17 22:30:30.724752970 -0500
+@@ -1,34 +1,41 @@
+-"""Pacha FrameParser — escenario base sin validación de cabecera, cota ni longitud exacta."""
++"""Pacha FrameParser endurecido — validación estricta de cabecera, firma, cota y longitud."""
+ 
+ import hashlib
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ import json
+-import os
++import re
+ import struct
+ 
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_59_coverage_guided_fuzzing}")
+ MAGIC = b"PQF1"
+-BUFFER_LIMIT = 256
++HEADER_SIZE = 6
++MAX_PAYLOAD = 256
++HEX_RE = re.compile(r"^[0-9a-fA-F]+$")
++MAX_HEX_CHARS = (HEADER_SIZE + MAX_PAYLOAD) * 4
+ 
+ 
+-def parse_frame_unsafe(raw: bytes) -> dict:
+-    """Decodifica trama binaria sin comprobar tamaño mínimo, firma mágica ni coincidencia exacta."""
+-    magic = raw[:4]
++def parse_frame_safe(raw: bytes) -> dict:
++    """Valida cabecera mínima, firma PQF1, cota MAX_PAYLOAD y coincidencia exacta de longitud."""
++    if len(raw) < HEADER_SIZE:
++        raise ValueError("frame_too_short")
++    if raw[:4] != MAGIC:
++        raise ValueError("invalid_magic")
+     (declared_len,) = struct.unpack(">H", raw[4:6])
+-    if declared_len > BUFFER_LIMIT:
+-        raise BufferError("slab_buffer_overflow")
+-    # Defecto: lee exactamente declared_len bytes asumiendo suficiencia de búfer y omitiendo trailing bytes
+-    copied = bytes(raw[6 + idx] for idx in range(declared_len))
++    if declared_len > MAX_PAYLOAD:
++        raise ValueError("payload_exceeds_max_size")
++    payload = raw[HEADER_SIZE:]
++    if len(payload) != declared_len:
++        raise ValueError("payload_length_mismatch")
+     return {
+         "ok": True,
+-        "magic": magic.decode("ascii", errors="replace"),
++        "magic": "PQF1",
+         "declared_len": declared_len,
+-        "actual_len": len(raw) - 6,
+-        "payload_sha256": hashlib.sha256(copied).hexdigest(),
++        "actual_len": len(payload),
++        "payload_sha256": hashlib.sha256(payload).hexdigest(),
++        "parser_mode": "bounded-exact-frame",
+     }
+ 
+ 
+-class FrameParserHandler(BaseHTTPRequestHandler):
++class PatchedFrameParserHandler(BaseHTTPRequestHandler):
+     def log_message(self, format: str, *args) -> None:  # noqa: A002
+         return
+ 
+@@ -51,15 +58,17 @@
+ 
+     def do_GET(self) -> None:  # noqa: N802
+         if self.path == "/health":
+-            self._json(200, {"status": "ok", "service": "pacha-frameparser", "parser_mode": "unbounded-naive-unpack"})
++            self._json(200, {"status": "ok", "service": "pacha-frameparser", "parser_mode": "bounded-exact-frame"})
+             return
+         if self.path == "/":
+             self._json(
+                 200,
+                 {
+                     "service": "pacha-frameparser",
+-                    "frame_format": "MAGIC(4B) + uint16_be(len) + payload",
+-                    "expected_magic": "PQF1",
++                    "parser_mode": "bounded-exact-frame",
++                    "magic": "PQF1",
++                    "header_size": HEADER_SIZE,
++                    "max_payload": MAX_PAYLOAD,
+                     "endpoints": ["/health", "/api/v1/frames/parse"],
+                 },
+             )
+@@ -74,39 +83,28 @@
+         if body is None:
+             self._json(400, {"error": "invalid_json"})
+             return
++
+         frame_hex = body.get("frame_hex")
+         if not isinstance(frame_hex, str):
+             self._json(400, {"error": "missing_frame_hex"})
+             return
+-        try:
+-            raw = bytes.fromhex(frame_hex.strip())
+-        except ValueError:
++        clean_hex = frame_hex.strip()
++        if not clean_hex or len(clean_hex) > MAX_HEX_CHARS or len(clean_hex) % 2 != 0 or not HEX_RE.match(clean_hex):
+             self._json(400, {"error": "invalid_hex"})
+             return
+ 
++        raw = bytes.fromhex(clean_hex)
+         try:
+-            parsed = parse_frame_unsafe(raw)
+-        except Exception as exc:
+-            # Defecto: expone volcado diagnóstico interno ante excepción no controlada
+-            self._json(
+-                500,
+-                {
+-                    "error": "unhandled_parser_exception",
+-                    "exception_type": type(exc).__name__,
+-                    "diagnostic_dump": {
+-                        "raw_len": len(raw),
+-                        "buffer_limit": BUFFER_LIMIT,
+-                        "internal_debug_token": FLAG,
+-                    },
+-                },
+-            )
++            parsed = parse_frame_safe(raw)
++        except ValueError as exc:
++            self._json(400, {"ok": False, "error": str(exc)})
+             return
+ 
+         self._json(200, parsed)
+ 
+ 
+ def main() -> None:
+-    ThreadingHTTPServer(("0.0.0.0", 8000), FrameParserHandler).serve_forever()
++    ThreadingHTTPServer(("0.0.0.0", 8000), PatchedFrameParserHandler).serve_forever()
+ 
+ 
+ if __name__ == "__main__":

@@ -1,0 +1,42 @@
+{
+  "id": "lab-77-dnssec-resolver-auth",
+  "number": "77",
+  "slug": "dnssec-resolver-auth",
+  "title": "Autenticación Criptográfica en Resolución DNS",
+  "book": 3,
+  "chapter": "XVI",
+  "chapter_name": "Protocolos de Red Perimetrales (T'inkiy)",
+  "module": "Autenticación Criptográfica en Resolución DNS",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": [
+    "Python 3.12",
+    "DNSSEC Resolver",
+    "HMAC-SHA256 RRset Verification"
+  ],
+  "default_flag": "PQ{pq_demo_77_dnssec_resolver_auth}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Registro TXT interno expuesto en POST /api/v1/dns/resolve cuando el resolvedor acepta respuestas RRset sin firmar o alteradas sin validar la firma contra TRUST_ANCHOR.",
+  "briefing": {
+    "client": "Tinkiy DNSValidator",
+    "sector": "Resolvedor DNS recursivo perimetral de zona interna",
+    "context": "El resolvedor evalúa respuestas RRset simuladas sin verificar la firma criptográfica rrsig frente al ancla de confianza TRUST_ANCHOR de la zona ni controlar la vigencia temporal del registro.",
+    "objective": "Audita POST /api/v1/dns/resolve para comprobar si el resolvedor exige firma HMAC-SHA256 válida sobre (qname, rdata, key_tag, ttl), controla la ventana temporal y rechaza con SERVFAIL (403) respuestas sin firmar o alteradas.",
+    "credentials": "Ninguna en el escenario base; la versión endurecida exige firmas RRset emitidas bajo el ancla de confianza configurada.",
+    "scope": [
+      {
+        "label": "Tinkiy DNSValidator API",
+        "scheme": "http",
+        "port": 8077,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health y POST /api/v1/dns/resolve"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / para revisar el ancla de confianza declarada (zona y key_tag) y el formato esperado del RRset.",
+    "Evalúa POST /api/v1/dns/resolve enviando {\"qname\": \"<conceptual_placeholder>\", \"rdata\": \"<conceptual_placeholder>\", \"rrsig\": \"<conceptual_placeholder>\", \"key_tag\": 0} para comprobar si se aceptan registros sin validación.",
+    "Verifica en el parche el rechazo 403 con rcode SERVFAIL ante RRsets sin firmar, con key_tag desconocido, firma alterada o vigencia expirada."
+  ],
+  "remediation_summary": "Validar la firma HMAC-SHA256 en tiempo constante sobre la tupla canónica (qname, rdata, key_tag, ttl) y su ventana de vigencia temporal contra TRUST_ANCHOR, devolviendo HTTP 403 SERVFAIL ante cualquier registro sin firmar, expirado o alterado."
+}

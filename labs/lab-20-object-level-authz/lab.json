@@ -1,0 +1,38 @@
+{
+  "id": "lab-20-object-level-authz",
+  "number": "20",
+  "slug": "object-level-authz",
+  "title": "Autorización a Nivel de Objeto",
+  "book": 1,
+  "chapter": "V",
+  "chapter_name": "Control de Acceso (Kichay)",
+  "module": "Autorización a Nivel de Objeto",
+  "difficulty": "Básico",
+  "estimated_minutes": 20,
+  "stack": ["Python 3.12", "SQLite", "Multi-Tenant BOLA / UUIDv4"],
+  "default_flag": "PQ{pq_demo_20_object_level_authz}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Campo `private_notes` en la factura `/api/v1/invoices/102` perteneciente a `tenant_b`, accesible desde la sesión de `user_a`.",
+  "briefing": {
+    "client": "Kuntur Billing",
+    "sector": "Portal de facturación SaaS multi-tenant",
+    "context": "El portal asigna identificadores numéricos secuenciales a las facturas y consulta SQLite únicamente por `id` en `/api/v1/invoices/<id>` sin comprobar si la factura pertenece al `tenant_id` de la sesión autenticada.",
+    "objective": "Autentícate con la cuenta estándar `user_a` (`tenant_a`), lista tus facturas propias en `GET /api/v1/invoices` para observar el formato secuencial y verifica si puedes consultar facturas contiguas de otro inquilino en `/api/v1/invoices/<id>`.",
+    "credentials": "Cuenta tenant A: `user_a` / `pq_demo_20_kuntur_a`.",
+    "scope": [
+      {
+        "label": "Portal de Facturas Kuntur Billing",
+        "scheme": "http",
+        "port": 8020,
+        "path": "/",
+        "notes": "Soporta `/api/v1/auth/login`, `/api/v1/invoices` y `/api/v1/invoices/<id>`"
+      }
+    ]
+  },
+  "hints": [
+    "Inicia sesión mediante `POST /api/v1/auth/login` con `user_a` / `pq_demo_20_kuntur_a` y usa el `token` en `Authorization: Bearer <token>`.",
+    "Consulta `GET /api/v1/invoices` para ver tus facturas (`101` y `103`). Observa el hueco en la secuencia numérica.",
+    "Solicita `GET /api/v1/invoices/102` con el token de `user_a` para comprobar la ausencia de aislamiento multi-tenant."
+  ],
+  "remediation_summary": "Reemplazar identificadores secuenciales por `UUIDv4`, filtrar estrictamente toda consulta SQLite por `(id, tenant_id)` derivado de la sesión verificada y responder `404` uniforme ante inexistencia o falta de pertenencia al inquilino."
+}

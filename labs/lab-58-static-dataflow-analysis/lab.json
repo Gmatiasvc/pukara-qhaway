@@ -1,0 +1,43 @@
+{
+  "id": "lab-58-static-dataflow-analysis",
+  "number": "58",
+  "slug": "static-dataflow-analysis",
+  "title": "Análisis Estático de Flujo de Datos",
+  "book": 2,
+  "chapter": "XII",
+  "chapter_name": "Descubrimiento de Vulnerabilidades (K'uskikuy)",
+  "module": "Análisis Estático de Flujo de Datos",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": [
+    "Python 3.12",
+    "AST Analysis",
+    "Taint Tracking",
+    "SAST Gate"
+  ],
+  "default_flag": "PQ{pq_demo_58_static_dataflow_analysis}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Resumen de liberación permisiva en GET /api/v1/release/summary tras aprobar en POST /api/v1/sast/scan código sin saneamiento que alcanza un sumidero sensible.",
+  "briefing": {
+    "client": "Kuskikuy SASTGate",
+    "sector": "Puerta de validación estática en integración continua",
+    "context": "La puerta CI únicamente verifica validez sintáctica mediante ast.parse sin rastrear propagación de datos no confiables desde fuentes de entrada hasta sumideros sensibles.",
+    "objective": "Audita POST /api/v1/sast/scan y GET /api/v1/release/summary para comprobar si el analizador bloquea flujos fuente-sumidero sin sanitización explícita.",
+    "credentials": "Ninguna (simulador local Kuskikuy SASTGate).",
+    "scope": [
+      {
+        "label": "Kuskikuy SASTGate API",
+        "scheme": "http",
+        "port": 8058,
+        "path": "/",
+        "notes": "Soporta GET /health, GET /, POST /api/v1/sast/scan y GET /api/v1/release/summary"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / y GET /health para inspeccionar el modo activo de análisis y las rutas del servicio.",
+    "Evalúa POST /api/v1/sast/scan enviando una carga sintética {\"source\": \"<conceptual_placeholder>\"} para observar si solo valida sintaxis.",
+    "Verifica en el parche que ast.NodeVisitor rastree fuentes hacia sumideros y devuelva 422 salvo sanitización explícita con sanitize_param."
+  ],
+  "remediation_summary": "Implementar un analizador de flujo con ast.NodeVisitor que propague contaminación desde fuentes no confiables hasta sumideros sensibles, bloqueando con 422 cualquier ruta que no atraviese sanitize_param."
+}

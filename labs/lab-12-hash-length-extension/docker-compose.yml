@@ -1,0 +1,17 @@
+services:
+  signer:
+    build:
+      context: ./src
+    container_name: pq-lab-12-signer
+    environment:
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_12_merkle_damgard_length_extension}}
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8012:8000"
+    networks:
+      - pq-net-12
+    restart: unless-stopped
+
+networks:
+  pq-net-12:
+    name: pq-net-12
+    driver: bridge

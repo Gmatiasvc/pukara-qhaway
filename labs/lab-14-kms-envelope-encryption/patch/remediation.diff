@@ -1,0 +1,17 @@
+--- a/src/app.py
++++ b/patch/app.py
+@@ -21,15 +21,21 @@
+-def seal_without_aad(plaintext: bytes) -> dict:
++def build_aad(tenant: str, doc_id: str) -> bytes:
++    return f"tenant={tenant}|doc_id={doc_id}".encode("utf-8")
++
++def seal_with_aad(plaintext: bytes, tenant: str, doc_id: str) -> dict:
++    aad = build_aad(tenant, doc_id)
+     # Vincula AAD en el envoltorio KMS (KEK) y en la etiqueta MAC del payload (DEK)
+@@ -88,5 +96,6 @@
+-        pt = unseal_without_aad(env)
++        pt = unseal_with_aad(body.get("envelope") or {}, tenant, doc_id)
+         if pt is None:
+-            self._json(400, {"error": "corrupt_envelope"})
++            self._json(403, {"error": "aad_context_mismatch"})
+             return

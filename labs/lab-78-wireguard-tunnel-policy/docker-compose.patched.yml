@@ -1,0 +1,19 @@
+services:
+  app:
+    build:
+      context: ./src
+    container_name: pq-lab-78-app
+    environment:
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_78_wireguard_tunnel_policy}}
+    volumes:
+      - ./patch/app.py:/app/app.py:ro
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8078:8000"
+    networks:
+      - pq-net-78
+    restart: unless-stopped
+
+networks:
+  pq-net-78:
+    name: pq-net-78
+    driver: bridge

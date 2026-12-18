@@ -1,0 +1,58 @@
+--- a/src/nginx/pukara.conf
++++ b/patch/pukara.conf
+@@ -12,16 +12,28 @@
+         server app:5000;
+     }
+ 
++    server {
++        listen 80 default_server;
++        server_name _;
++        return 444;
++    }
++
+     server {
+         listen 80;
+-        server_name staging.pukara.local;
+-        root /var/www/pukara;
++        server_name portal.pukara.local;
++        root /var/www/pukara/dist;
+         index index.html;
+ 
+-        add_header X-VHost-Context "staging-fallback" always;
++        location ~ /\. {
++            deny all;
++            return 404;
++        }
++
++        location ~* \.(bak|env|old|swp|sql)$ {
++            deny all;
++            return 404;
++        }
+ 
+         location / {
+             try_files $uri $uri/ @flask_proxy;
+         }
+--- a/src/app/app.py
++++ b/patch/app.py
+@@ -1,44 +1,29 @@
+-app = Flask(__name__)
++def create_app(role: str | None = None) -> Flask:
++    resolved_role = role or os.environ.get("APP_ROLE", "public")
++    application = Flask(__name__)
+ 
+-@app.get("/health")
+-def health():
+-    return jsonify({"status": "ok", "service": "kuntur-tracking"})
++    @application.get("/health")
++    def health():
++        return jsonify({"status": "ok", "service": "kuntur-tracking"})
+ 
+-@app.get("/admin/diagnostics")
+-def admin_diagnostics():
+-    ...
++    if resolved_role == "admin":
++        @application.get("/admin/diagnostics")
++        def admin_diagnostics():
++            return jsonify({"status": "isolated-admin-plane"})
++
++    return application

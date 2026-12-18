@@ -1,0 +1,195 @@
+--- src/app.py	2026-12-17 22:30:48.725358573 -0500
++++ patch/app.py	2026-12-17 22:30:49.725395054 -0500
+@@ -1,14 +1,118 @@
+-"""Puriy NetMatrix — escenario base con topología plana sin matriz default-deny."""
++"""Puriy NetMatrix endurecido — matriz default-deny por zona/puerto y MFA en bastión."""
+ 
++import hashlib
++import hmac
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ import json
+ import os
++import re
++import time
+ 
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_72_microsegmentation_bastion}")
+ ZONES = {"DMZ", "APP", "BASTION", "CORE_DB"}
++MFA_SECRET = os.environ.get(
++    "PURIY_BASTION_MFA_KEY", "pq_demo_puriy_bastion_mfa_2026_v1"
++).encode("utf-8")
++OPERATOR_RE = re.compile(r"^[a-zA-Z0-9_-]{3,32}$")
++
++ALLOWED_MATRIX: dict[tuple[str, str], dict] = {
++    ("DMZ", "APP"): {"ports": frozenset({443, 8080}), "requires_mfa": False},
++    ("APP", "CORE_DB"): {"ports": frozenset({5432}), "requires_mfa": False},
++    ("BASTION", "APP"): {"ports": frozenset({22}), "requires_mfa": True},
++    ("BASTION", "CORE_DB"): {"ports": frozenset({22, 5432}), "requires_mfa": True},
++}
++
++
++def issue_bastion_mfa_token(operator: str, ttl_seconds: int = 300, now: int | None = None) -> str:
++    """Emite un token MFA firmado con HMAC-SHA256 y expiración acotada para sesiones bastión."""
++    if not isinstance(operator, str) or not OPERATOR_RE.fullmatch(operator):
++        raise ValueError("invalid_operator")
++    if isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int) or not (1 <= ttl_seconds <= 900):
++        raise ValueError("invalid_ttl")
++    ts = int(time.time()) if now is None else now
++    exp = ts + ttl_seconds
++    payload = f"{operator}:{exp}".encode("utf-8")
++    sig = hmac.new(MFA_SECRET, payload, hashlib.sha256).hexdigest()
++    return f"{operator}:{exp}:{sig}"
++
++
++def verify_bastion_mfa_token(token: object, now: int | None = None) -> tuple[bool, str]:
++    """Verifica firma HMAC-SHA256 y vigencia temporal del token MFA del bastión."""
++    if not isinstance(token, str) or not token:
++        return False, "mfa_token_required"
++    parts = token.split(":")
++    if len(parts) != 3:
++        return False, "invalid_mfa_token_format"
++    operator, exp_raw, sig = parts
++    if not OPERATOR_RE.fullmatch(operator):
++        return False, "invalid_mfa_operator"
++    try:
++        exp = int(exp_raw)
++    except ValueError:
++        return False, "invalid_mfa_expiration"
++
++    expected_sig = hmac.new(MFA_SECRET, f"{operator}:{exp}".encode("utf-8"), hashlib.sha256).hexdigest()
++    if not hmac.compare_digest(sig.lower(), expected_sig):
++        return False, "invalid_mfa_signature"
++
++    ts = int(time.time()) if now is None else now
++    if exp <= ts:
++        return False, "expired_mfa_token"
++    return True, operator
++
++
++def evaluate_route(body: dict, now: int | None = None) -> dict:
++    """Evalúa un flujo de red aplicando política default-deny sobre matriz, puerto y MFA."""
++    src = body.get("source_zone")
++    dst = body.get("target_zone")
++    port = body.get("port")
++
++    if not isinstance(src, str) or not isinstance(dst, str):
++        raise ValueError("missing_zones")
++    source_zone = src.strip().upper()
++    target_zone = dst.strip().upper()
++    if source_zone not in ZONES or target_zone not in ZONES:
++        raise ValueError("unknown_zone")
++    if isinstance(port, bool) or not isinstance(port, int) or not (1 <= port <= 65535):
++        raise ValueError("invalid_port")
++
++    rule = ALLOWED_MATRIX.get((source_zone, target_zone))
++    if rule is None:
++        raise PermissionError("route_denied_by_default_deny_matrix")
++    if port not in rule["ports"]:
++        raise PermissionError("port_denied_by_matrix")
++
++    verified_operator: str | None = None
++    if rule["requires_mfa"]:
++        ok, detail = verify_bastion_mfa_token(body.get("mfa_token"), now=now)
++        if not ok:
++            raise PermissionError(detail)
++        verified_operator = detail
++
++    return {
++        "allowed": True,
++        "source_zone": source_zone,
++        "target_zone": target_zone,
++        "port": port,
++        "mfa_verified": rule["requires_mfa"],
++        "bastion_operator": verified_operator,
++        "route_policy": "default-deny-bastion-mfa",
++    }
++
++
++def serialized_matrix() -> list[dict]:
++    """Devuelve una representación legible de la matriz permitida para introspección."""
++    return [
++        {
++            "source_zone": src,
++            "target_zone": dst,
++            "ports": sorted(rule["ports"]),
++            "requires_mfa": rule["requires_mfa"],
++        }
++        for (src, dst), rule in sorted(ALLOWED_MATRIX.items())
++    ]
+ 
+ 
+-class PuriyNetMatrixHandler(BaseHTTPRequestHandler):
++class PatchedPuriyNetMatrixHandler(BaseHTTPRequestHandler):
+     def log_message(self, format: str, *args) -> None:  # noqa: A002
+         return
+ 
+@@ -36,7 +140,7 @@
+                 {
+                     "status": "ok",
+                     "service": "puriy-netmatrix",
+-                    "segmentation_mode": "flat-permissive-routing",
++                    "segmentation_mode": "default-deny-bastion-mfa",
+                 },
+             )
+             return
+@@ -47,7 +151,8 @@
+                     "service": "puriy-netmatrix",
+                     "endpoints": ["/health", "/api/v1/network/zones", "/api/v1/network/route"],
+                     "zones": sorted(ZONES),
+-                    "policy": "flat-topology-allow-all",
++                    "default_policy": "deny",
++                    "allowed_matrix": serialized_matrix(),
+                 },
+             )
+             return
+@@ -61,41 +166,19 @@
+         if body is None:
+             self._json(400, {"error": "invalid_json"})
+             return
+-
+-        src = body.get("source_zone")
+-        dst = body.get("target_zone")
+-        port = body.get("port")
+-        if not isinstance(src, str) or not isinstance(dst, str):
+-            self._json(400, {"error": "missing_zones"})
+-            return
+-        source_zone = src.strip().upper()
+-        target_zone = dst.strip().upper()
+-        if source_zone not in ZONES or target_zone not in ZONES:
+-            self._json(400, {"error": "unknown_zone"})
+-            return
+-        if isinstance(port, bool) or not isinstance(port, int) or not (1 <= port <= 65535):
+-            self._json(400, {"error": "invalid_port"})
+-            return
+-
+-        # Defecto: topología plana permite cualquier flujo directo incluyendo DMZ -> CORE_DB
+-        response: dict = {
+-            "allowed": True,
+-            "source_zone": source_zone,
+-            "target_zone": target_zone,
+-            "port": port,
+-            "route_policy": "flat-topology-allow-all",
+-        }
+-        if target_zone == "CORE_DB" and source_zone != "APP":
+-            response["db_metadata"] = {
+-                "cluster": "puriy-core-pg-01",
+-                "engine": "postgresql-16",
+-                "replication_token": FLAG,
+-            }
+-        self._json(200, response)
++        try:
++            decision = evaluate_route(body)
++        except ValueError as exc:
++            self._json(400, {"error": str(exc)})
++            return
++        except PermissionError as exc:
++            self._json(403, {"allowed": False, "error": str(exc)})
++            return
++        self._json(200, decision)
+ 
+ 
+ def main() -> None:
+-    ThreadingHTTPServer(("0.0.0.0", 8000), PuriyNetMatrixHandler).serve_forever()
++    ThreadingHTTPServer(("0.0.0.0", 8000), PatchedPuriyNetMatrixHandler).serve_forever()
+ 
+ 
+ if __name__ == "__main__":

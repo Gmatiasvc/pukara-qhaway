@@ -1,0 +1,19 @@
+services:
+  app:
+    build:
+      context: ./src
+    container_name: pq-lab-82-app
+    environment:
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_82_kubernetes_plane_hardening}}
+    volumes:
+      - ./patch/app.py:/app/app.py:ro
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8082:8000"
+    networks:
+      - pq-net-82
+    restart: unless-stopped
+
+networks:
+  pq-net-82:
+    name: pq-net-82
+    driver: bridge

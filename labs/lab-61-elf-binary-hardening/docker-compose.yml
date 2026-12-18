@@ -1,0 +1,17 @@
+services:
+  app:
+    build:
+      context: ./src
+    container_name: pq-lab-61-app
+    environment:
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_61_elf_binary_hardening}}
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8061:8000"
+    networks:
+      - pq-net-61
+    restart: unless-stopped
+
+networks:
+  pq-net-61:
+    name: pq-net-61
+    driver: bridge

@@ -1,0 +1,17 @@
+services:
+  app:
+    build:
+      context: ./src
+    container_name: pq-lab-51-app
+    environment:
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_51_deep_link_confinement}}
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8051:8000"
+    networks:
+      - pq-net-51
+    restart: unless-stopped
+
+networks:
+  pq-net-51:
+    name: pq-net-51
+    driver: bridge

@@ -1,0 +1,220 @@
+--- src/app.py	2026-12-17 22:14:01.725666565 -0500
++++ patch/app.py	2026-12-17 22:14:53.722669721 -0500
+@@ -1,13 +1,15 @@
+-"""Tawa LinkPreview — escenario vulnerable por resolución simulada sin filtrado saliente."""
++"""Tawa LinkPreview endurecido — esquema https, lista blanca de hosts y bloqueo IP no pública."""
+ 
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
++import ipaddress
+ import json
+-import os
+ from urllib.parse import urlsplit
+ 
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_37_egress_request_filtering}")
++ALLOWED_SCHEMES = {"https"}
++ALLOWED_HOSTS = {"docs.kuntur.local", "status.kuntur.local"}
+ 
+ # Catálogo estático en memoria (simulación offline determinista, sin sockets ni red real)
++# Se emplean direcciones públicas IANA (is_global=True, is_private=False en Python 3.12+/3.13).
+ SIMULATED_DIRECTORY: dict[tuple[str, str], dict] = {
+     ("https", "docs.kuntur.local"): {
+         "ip": "93.184.216.34",
+@@ -21,49 +23,86 @@
+     },
+     ("http", "docs.kuntur.local"): {
+         "ip": "93.184.216.34",
+-        "title": "Documentación Kuntur (HTTP sin TLS)",
+-        "summary": "Previsualización obtenida sobre esquema HTTP sin cifrar.",
+-    },
+-    ("http", "127.0.0.1"): {
+-        "ip": "127.0.0.1",
+-        "title": "Tawa Local Loopback Panel",
+-        "summary": "Panel de diagnóstico local en interfaz loopback.",
+-        "service_metadata": {"environment": "loopback-internal", "flag": FLAG},
+-    },
+-    ("https", "127.0.0.1"): {
+-        "ip": "127.0.0.1",
+-        "title": "Tawa Local Loopback Panel",
+-        "summary": "Panel de diagnóstico local en interfaz loopback.",
+-        "service_metadata": {"environment": "loopback-internal", "flag": FLAG},
+-    },
+-    ("http", "localhost"): {
+-        "ip": "127.0.0.1",
+-        "title": "Tawa Localhost Control",
+-        "summary": "Interfaz administrativa local en localhost.",
+-        "service_metadata": {"environment": "loopback-internal", "flag": FLAG},
+-    },
+-    ("http", "10.0.10.5"): {
+-        "ip": "10.0.10.5",
+-        "title": "Kuntur VPC Service Registry",
+-        "summary": "Metadatos de servicio en subred privada corporativa.",
+-        "service_metadata": {"environment": "private-vpc", "flag": FLAG},
+-    },
+-    ("https", "10.0.10.5"): {
+-        "ip": "10.0.10.5",
+-        "title": "Kuntur VPC Service Registry",
+-        "summary": "Metadatos de servicio en subred privada corporativa.",
+-        "service_metadata": {"environment": "private-vpc", "flag": FLAG},
+-    },
+-    ("http", "169.254.169.254"): {
+-        "ip": "169.254.169.254",
+-        "title": "Instance Link-Local Metadata",
+-        "summary": "Servicio simulado de metadatos link-local.",
+-        "service_metadata": {"environment": "link-local-metadata", "flag": FLAG},
++        "title": "Documentación Kuntur (HTTP)",
++        "summary": "Esquema inseguro rechazado por política saliente.",
+     },
+ }
+ 
+ 
+-class TawaLinkPreviewHandler(BaseHTTPRequestHandler):
++def validate_public_ip(ip_text: str) -> str:
++    """Valida que la IP simulada sea pública global y no loopback, privada, link-local, reservada o multicast."""
++    try:
++        ip = ipaddress.ip_address(ip_text)
++    except ValueError as exc:
++        raise PermissionError("invalid_resolved_ip") from exc
++
++    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
++        ip = ip.ipv4_mapped
++
++    if ip.is_loopback:
++        raise PermissionError("blocked_loopback_ip")
++    if ip.is_link_local:
++        raise PermissionError("blocked_link_local_ip")
++    if ip.is_multicast:
++        raise PermissionError("blocked_multicast_ip")
++    if ip.is_reserved:
++        raise PermissionError("blocked_reserved_ip")
++    if ip.is_unspecified:
++        raise PermissionError("blocked_unspecified_ip")
++    if ip.is_private or not ip.is_global:
++        raise PermissionError("blocked_private_ip")
++    return str(ip)
++
++
++def preview_target(url: str, directory: dict[tuple[str, str], dict] | None = None) -> dict:
++    """Evalúa estrictamente esquema https, hostname en lista blanca y dirección IP pública."""
++    cleaned = url.strip()
++    parsed = urlsplit(cleaned)
++    scheme = parsed.scheme.lower()
++    host = (parsed.hostname or "").lower().rstrip(".")
++
++    if not scheme:
++        raise ValueError("invalid_url")
++    if parsed.username is not None or parsed.password is not None:
++        raise PermissionError("userinfo_not_allowed")
++    if scheme not in ALLOWED_SCHEMES:
++        raise PermissionError("scheme_not_allowed")
++    if not parsed.netloc or not host:
++        raise ValueError("invalid_url")
++    try:
++        _ = parsed.port
++    except ValueError as exc:
++        raise ValueError("invalid_url") from exc
++
++    # Rechaza explícitamente IPs literales no públicas antes de validar lista blanca
++    try:
++        ipaddress.ip_address(host)
++    except ValueError:
++        pass
++    else:
++        validate_public_ip(host)
++
++    if host not in ALLOWED_HOSTS:
++        raise PermissionError("host_not_allowlisted")
++
++    catalog = SIMULATED_DIRECTORY if directory is None else directory
++    entry = catalog.get((scheme, host))
++    if entry is None:
++        raise LookupError("destination_not_in_directory")
++
++    resolved_ip = validate_public_ip(str(entry.get("ip", "")))
++    return {
++        "url": cleaned,
++        "scheme": scheme,
++        "host": host,
++        "resolved_ip": resolved_ip,
++        "title": entry["title"],
++        "summary": entry["summary"],
++        "egress_policy": "strict-https-allowlist-public-ip",
++    }
++
++
++class PatchedTawaLinkPreviewHandler(BaseHTTPRequestHandler):
+     def log_message(self, format: str, *args) -> None:  # noqa: A002
+         return
+ 
+@@ -88,7 +127,11 @@
+         if self.path == "/health":
+             self._json(
+                 200,
+-                {"status": "ok", "service": "tawa-linkpreview", "egress_policy": "unfiltered-directory-lookup"},
++                {
++                    "status": "ok",
++                    "service": "tawa-linkpreview",
++                    "egress_policy": "strict-https-allowlist-public-ip",
++                },
+             )
+             return
+         if self.path == "/":
+@@ -97,7 +140,8 @@
+                 {
+                     "service": "tawa-linkpreview",
+                     "endpoints": ["/health", "/api/v1/preview"],
+-                    "public_hosts": ["docs.kuntur.local", "status.kuntur.local"],
++                    "allowed_schemes": sorted(ALLOWED_SCHEMES),
++                    "allowed_hosts": sorted(ALLOWED_HOSTS),
+                 },
+             )
+             return
+@@ -117,35 +161,23 @@
+             self._json(400, {"error": "missing_url"})
+             return
+ 
+-        parsed = urlsplit(url.strip())
+-        scheme = parsed.scheme.lower()
+-        host = (parsed.hostname or "").lower()
+-        if not scheme or not host:
+-            self._json(400, {"error": "invalid_url"})
+-            return
+-
+-        # Defecto: consulta cualquier esquema o IP destino sin filtrar rangos privados o locales
+-        entry = SIMULATED_DIRECTORY.get((scheme, host))
+-        if entry is None:
+-            self._json(404, {"error": "destination_not_in_directory"})
+-            return
+-
+-        response = {
+-            "url": url.strip(),
+-            "scheme": scheme,
+-            "host": host,
+-            "resolved_ip": entry["ip"],
+-            "title": entry["title"],
+-            "summary": entry["summary"],
+-            "egress_policy": "unfiltered-directory-lookup",
+-        }
+-        if "service_metadata" in entry:
+-            response["service_metadata"] = entry["service_metadata"]
+-        self._json(200, response)
++        try:
++            result = preview_target(url)
++        except PermissionError as exc:
++            self._json(403, {"error": str(exc)})
++            return
++        except LookupError as exc:
++            self._json(404, {"error": str(exc)})
++            return
++        except ValueError as exc:
++            self._json(400, {"error": str(exc)})
++            return
++
++        self._json(200, result)
+ 
+ 
+ def main() -> None:
+-    ThreadingHTTPServer(("0.0.0.0", 8000), TawaLinkPreviewHandler).serve_forever()
++    ThreadingHTTPServer(("0.0.0.0", 8000), PatchedTawaLinkPreviewHandler).serve_forever()
+ 
+ 
+ if __name__ == "__main__":

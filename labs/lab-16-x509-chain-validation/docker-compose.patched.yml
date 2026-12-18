@@ -1,0 +1,17 @@
+services:
+  x509:
+    build:
+      context: ./src
+    container_name: pq-lab-16-x509
+    volumes:
+      - ./patch/app.py:/app/app.py:ro
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8016:8000"
+    networks:
+      - pq-net-16
+    restart: unless-stopped
+
+networks:
+  pq-net-16:
+    name: pq-net-16
+    driver: bridge

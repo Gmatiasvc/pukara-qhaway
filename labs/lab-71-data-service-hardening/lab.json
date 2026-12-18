@@ -1,0 +1,43 @@
+{
+  "id": "lab-71-data-service-hardening",
+  "number": "71",
+  "slug": "data-service-hardening",
+  "title": "Endurecimiento de Servicios de Datos",
+  "book": 3,
+  "chapter": "XIV",
+  "chapter_name": "Seguridad en el Núcleo Linux (Pukara)",
+  "module": "Endurecimiento de Servicios de Datos",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": [
+    "Python 3.12",
+    "In-Memory KV Cache (Redis ACL)",
+    "Command Allowlisting",
+    "Private Network Binding"
+  ],
+  "default_flag": "PQ{pq_demo_71_data_service_hardening}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Respuesta de POST /api/v1/cache/exec al invocar comandos administrativos como CONFIG_GET sin autenticación ACL ni restricción de enlace.",
+  "briefing": {
+    "client": "Qollqa CacheGuard",
+    "sector": "Servicios de caché en memoria y almacenamiento de sesiones",
+    "context": "El servicio de caché clave-valor atiende solicitudes sin autenticación ACL (usuario default activo y protected-mode deshabilitado), permite comandos administrativos peligrosos como CONFIG_GET y FLUSHALL, y admite enlaces en 0.0.0.0.",
+    "objective": "Audita POST /api/v1/cache/exec para evaluar si el servicio exige autenticación ACL válida, bloquea comandos administrativos peligrosos (CONFIG_GET, CONFIG_SET, FLUSHALL, DEBUG) y restringe el enlace exclusivamente a loopback o red privada controlada.",
+    "credentials": "Ninguna en el escenario base; el servicio endurecido exige usuario ACL autenticado (app_cache) con token Bearer o cuerpo.",
+    "scope": [
+      {
+        "label": "Qollqa CacheGuard API",
+        "scheme": "http",
+        "port": 8071,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health y POST /api/v1/cache/exec"
+      }
+    ]
+  },
+  "hints": [
+    "Inspecciona GET / y GET /health para conocer los comandos soportados y el estado del modo protegido.",
+    "Ejecuta POST /api/v1/cache/exec con {\"command\": \"CONFIG_GET\", \"args\": [\"*\"]} para comprobar la ausencia de autenticación y el acceso a secretos de configuración.",
+    "Verifica en el parche que verify_acl_auth exija un token válido de app_cache, bloquee CONFIG_GET/CONFIG_SET/FLUSHALL/DEBUG con 403 y rechace direcciones de enlace públicas o 0.0.0.0."
+  ],
+  "remediation_summary": "Deshabilitar el usuario default y exigir token ACL válido verificado en tiempo constante (verify_acl_auth), bloquear los comandos administrativos peligrosos (CONFIG_GET, CONFIG_SET, FLUSHALL, DEBUG) con HTTP 403 y restringir la interfaz de escucha exclusivamente a loopback o subredes privadas RFC 1918 controladas."
+}

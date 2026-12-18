@@ -1,0 +1,17 @@
+services:
+  app:
+    build:
+      context: ./src
+    container_name: pq-lab-42-app
+    environment:
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_42_webhook_temporal_integrity}}
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8042:8000"
+    networks:
+      - pq-net-42
+    restart: unless-stopped
+
+networks:
+  pq-net-42:
+    name: pq-net-42
+    driver: bridge

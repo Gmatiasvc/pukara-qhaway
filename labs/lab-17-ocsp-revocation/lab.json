@@ -1,0 +1,38 @@
+{
+  "id": "lab-17-ocsp-revocation",
+  "number": "17",
+  "slug": "ocsp-revocation",
+  "title": "Revocación OCSP Stapling: Fail-Open frente a Fail-Closed",
+  "book": 1,
+  "chapter": "IV",
+  "chapter_name": "Infraestructura de Clave Pública (Chimpuy)",
+  "module": "Revocación de Certificados en Línea",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": ["Python 3.12", "Nginx Config Audit", "OCSP Stapling"],
+  "default_flag": "PQ{pq_demo_17_fail_open_revoked_cert_accepted}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Endpoint `/api/v1/pki/vault` aceptando un certificado revocado o con grapa OCSP ausente/expirada en postura fail-open.",
+  "briefing": {
+    "client": "Suyu OCSP Stapler",
+    "sector": "Control de revocación en pasarela perimetral",
+    "context": "La configuración de borde declara `ssl_stapling on;` pero mantiene `ssl_stapling_verify off;` y `proxy_ssl_verify off;`. Cuando el cliente omite grapa OCSP o presenta un certificado revocado (`serial=REV-2026-09`), el servicio actúa en modo *fail-open*.",
+    "objective": "Inspecciona el listado de estado CRL/OCSP publicado en `/api/v1/ocsp/crl` y comprueba si el punto final `/api/v1/pki/vault` permite autenticar con el certificado marcado como revocado (`REV-2026-09`) o sin respuesta OCSP grapada.",
+    "credentials": "Ninguna (estado CRL/OCSP observable en `/api/v1/ocsp/crl`).",
+    "scope": [
+      {
+        "label": "Servicio OCSP Stapling Suyu",
+        "scheme": "http",
+        "port": 8017,
+        "path": "/",
+        "notes": "Soporta `GET /api/v1/ocsp/crl` y `POST /api/v1/pki/vault`"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta `GET /api/v1/ocsp/crl` para localizar el número de serie revocado (`REV-2026-09`).",
+    "La política vulnerable de `/api/v1/pki/vault` opera fail-open: acepta conexiones con `ocsp_staple` ausente o perteneciente a un serial revocado.",
+    "Envía `POST /api/v1/pki/vault` con `{\"cert_serial\": \"REV-2026-09\", \"ocsp_staple\": null}` para confirmar la aceptación indebida y extraer la flag."
+  ],
+  "remediation_summary": "Activar `ssl_stapling_verify on;` y `proxy_ssl_verify on;` con `ssl_trusted_certificate` y `resolver` interno en Nginx; exigir respuesta OCSP firmada vigente (`nextUpdate > now` y estado `good`) bajo política estricta fail-closed."
+}

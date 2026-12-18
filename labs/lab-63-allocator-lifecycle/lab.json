@@ -1,0 +1,42 @@
+{
+  "id": "lab-63-allocator-lifecycle",
+  "number": "63",
+  "slug": "allocator-lifecycle",
+  "title": "Ciclo de Vida en Asignadores Dinámicos",
+  "book": 3,
+  "chapter": "XIII",
+  "chapter_name": "Integridad del Montículo Dinámico (Ukhupi)",
+  "module": "Ciclo de Vida en Asignadores Dinámicos",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": [
+    "Python 3.12",
+    "Slot Arena Simulator",
+    "Generational Handles"
+  ],
+  "default_flag": "PQ{pq_demo_63_allocator_lifecycle}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Lectura en GET /api/v1/arena/read utilizando un manejador de ranura obsoleto tras su liberación y reasignación posterior.",
+  "briefing": {
+    "client": "Ukhupi ArenaTracker",
+    "sector": "Gestión determinista de ranuras en memoria dinámica",
+    "context": "El asignador por ranuras reutiliza índices tras una liberación sin invalidar identificadores previos ni limpiar el contenido almacenado, permitiendo que referencias antiguas accedan a datos de asignaciones posteriores.",
+    "objective": "Audita POST /api/v1/arena/alloc, POST /api/v1/arena/free, POST /api/v1/arena/checkpoint y GET /api/v1/arena/read para verificar el aislamiento temporal de referencias y el borrado tras liberar.",
+    "credentials": "Ninguna (API interna de diagnóstico de asignaciones).",
+    "scope": [
+      {
+        "label": "Ukhupi ArenaTracker API",
+        "scheme": "http",
+        "port": 8063,
+        "path": "/",
+        "notes": "Soporta GET /health, GET /, POST /api/v1/arena/alloc, POST /api/v1/arena/free, POST /api/v1/arena/checkpoint y GET /api/v1/arena/read"
+      }
+    ]
+  },
+  "hints": [
+    "Inspecciona GET / para conocer la estructura de manejadores y los endpoints de gestión de ranuras.",
+    "Analiza el ciclo completo de vida entre una asignación inicial, su liberación y la creación de una operación interna posterior sobre la misma ranura.",
+    "En la versión endurecida, comprueba la presencia de manejadores generacionales (slot_id, generation), el borrado determinista al liberar y el rechazo HTTP 410 ante generaciones vencidas."
+  ],
+  "remediation_summary": "Emitir manejadores generacionales (slot_id, generation), ejecutar borrado determinista de datos al liberar cada ranura, incrementar el contador generacional y rechazar lecturas con generación vencida mediante HTTP 410 Gone."
+}

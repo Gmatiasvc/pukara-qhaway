@@ -1,0 +1,201 @@
+--- src/app.py	2026-12-17 22:13:54.725531519 -0500
++++ patch/app.py	2026-12-17 22:13:55.725550811 -0500
+@@ -1,16 +1,17 @@
+-"""Urku Accounts — escenario vulnerable por diferencias observables en consultas SQL dinámicas."""
++"""Urku Accounts endurecido — validación estricta, parametrización y respuesta uniforme."""
+ 
+ import hmac
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ import json
+-import os
++import re
+ import sqlite3
+ import threading
+ from urllib.parse import parse_qs, urlsplit
+ 
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_29_observational_query_invariance}")
++USERNAME_RE = re.compile(r"^[a-z0-9._-]{3,32}$")
+ DUMMY_RECOVERY_CODE = "pq_demo_29_dummy_recovery_padding"
+ MAX_BODY_BYTES = 8192
++MAX_RECOVERY_LEN = 128
+ 
+ DB_LOCK = threading.Lock()
+ DB = sqlite3.connect(":memory:", check_same_thread=False, isolation_level=None)
+@@ -18,7 +19,7 @@
+ 
+ 
+ def init_db(conn: sqlite3.Connection) -> None:
+-    """Inicializa la tabla accounts en memoria con cuentas demo y código privado."""
++    """Inicializa la tabla accounts con registros sintéticos aislados."""
+     with DB_LOCK:
+         conn.execute(
+             """
+@@ -31,7 +32,7 @@
+         )
+         conn.execute("DELETE FROM accounts")
+         rows = [
+-            ("admin_urku", "elevated", FLAG),
++            ("admin_urku", "elevated", "pq_demo_29_rec_admin_isolated"),
+             ("operador_urku", "standard", "pq_demo_29_rec_operador"),
+             ("auditor_urku", "standard", "pq_demo_29_rec_auditor"),
+         ]
+@@ -41,7 +42,60 @@
+ init_db(DB)
+ 
+ 
+-class UrkuAccountsHandler(BaseHTTPRequestHandler):
++def validate_username(raw_username: object) -> str:
++    """Valida que username sea una cadena escalar conforme a ^[a-z0-9._-]{3,32}$."""
++    if not isinstance(raw_username, str) or not USERNAME_RE.fullmatch(raw_username):
++        raise ValueError("invalid_username")
++    return raw_username
++
++
++def lookup_public_status(raw_username: object, conn: sqlite3.Connection = DB) -> dict:
++    """Consulta parametrizada sobre columnas públicas con estructura y longitud uniformes."""
++    username = validate_username(raw_username)
++    with DB_LOCK:
++        row = conn.execute(
++            "SELECT username, tier FROM accounts WHERE username = ?",
++            (username,),
++        ).fetchone()
++
++    is_active = row is not None and row["username"] == username
++    return {
++        "status": "active_record" if is_active else "absent_record",
++        "tier": row["tier"] if is_active else "unlisted",
++        "policy": "observational-query-invariance",
++    }
++
++
++def verify_recovery_strict(raw_username: object, raw_code: object, conn: sqlite3.Connection = DB) -> tuple[int, dict]:
++    """Verifica recovery_code con consulta parametrizada y comparación HMAC constante."""
++    try:
++        username = validate_username(raw_username)
++    except ValueError:
++        return 400, {"verified": False, "error": "invalid_username"}
++
++    if not isinstance(raw_code, str) or not raw_code or len(raw_code) > MAX_RECOVERY_LEN or "\x00" in raw_code:
++        return 400, {"verified": False, "error": "invalid_recovery_format"}
++
++    with DB_LOCK:
++        row = conn.execute(
++            "SELECT username, tier, recovery_code FROM accounts WHERE username = ?",
++            (username,),
++        ).fetchone()
++
++    expected = row["recovery_code"] if row is not None else DUMMY_RECOVERY_CODE
++    matched = hmac.compare_digest(expected.encode("utf-8"), raw_code.encode("utf-8"))
++    if row is None or not matched:
++        return 401, {"verified": False, "error": "invalid_recovery_code"}
++
++    return 200, {
++        "verified": True,
++        "username": row["username"],
++        "tier": row["tier"],
++        "policy": "observational-query-invariance",
++    }
++
++
++class PatchedUrkuAccountsHandler(BaseHTTPRequestHandler):
+     def log_message(self, format: str, *args) -> None:  # noqa: A002
+         return
+ 
+@@ -67,7 +121,7 @@
+     def do_GET(self) -> None:  # noqa: N802
+         parsed = urlsplit(self.path)
+         if parsed.path == "/health":
+-            self._json(200, {"status": "ok", "service": "urku-accounts", "query_mode": "dynamic-predicate-oracle"})
++            self._json(200, {"status": "ok", "service": "urku-accounts", "query_mode": "parameterized-observational-invariance"})
+             return
+ 
+         if parsed.path == "/":
+@@ -80,7 +134,8 @@
+                         "/api/v1/accounts/status?username=...",
+                         "/api/v1/accounts/verify-recovery",
+                     ],
+-                    "sample_users": ["operador_urku", "auditor_urku"],
++                    "username_pattern": USERNAME_RE.pattern,
++                    "policy": "observational-query-invariance",
+                 },
+             )
+             return
+@@ -88,32 +143,15 @@
+         if parsed.path == "/api/v1/accounts/status":
+             qs = parse_qs(parsed.query, keep_blank_values=True)
+             username_values = qs.get("username")
+-            if not username_values or not username_values[0]:
+-                self._json(400, {"error": "missing_username"})
++            if not username_values or len(username_values) != 1:
++                self._json(400, {"error": "invalid_username"})
+                 return
+-
+-            username = username_values[0]
+-            # Defecto: interpolación directa en cláusula WHERE y respuesta con diferencias observables
+-            sql = f"SELECT username, tier FROM accounts WHERE username = '{username}'"
+             try:
+-                with DB_LOCK:
+-                    rows = DB.execute(sql).fetchall()
+-            except sqlite3.Error:
+-                self._json(200, {"status": "absent_record", "count": 0})
++                payload = lookup_public_status(username_values[0])
++            except ValueError as exc:
++                self._json(400, {"error": str(exc)})
+                 return
+-
+-            if rows:
+-                self._json(
+-                    200,
+-                    {
+-                        "status": "active_record",
+-                        "count": len(rows),
+-                        "tier": rows[0]["tier"],
+-                    },
+-                )
+-                return
+-
+-            self._json(200, {"status": "absent_record", "count": 0})
++            self._json(200, payload)
+             return
+ 
+         self._json(404, {"error": "not_found"})
+@@ -129,36 +167,12 @@
+             self._json(400, {"verified": False, "error": "invalid_json"})
+             return
+ 
+-        username = body.get("username")
+-        recovery_code = body.get("recovery_code")
+-        if not isinstance(username, str) or not username or not isinstance(recovery_code, str) or not recovery_code:
+-            self._json(400, {"verified": False, "error": "missing_parameters"})
+-            return
+-
+-        with DB_LOCK:
+-            row = DB.execute(
+-                "SELECT username, tier, recovery_code FROM accounts WHERE username = ?",
+-                (username,),
+-            ).fetchone()
+-
+-        expected = row["recovery_code"] if row is not None else DUMMY_RECOVERY_CODE
+-        matched = hmac.compare_digest(expected.encode("utf-8"), recovery_code.encode("utf-8"))
+-        if row is None or not matched:
+-            self._json(401, {"verified": False, "error": "invalid_recovery_code"})
+-            return
+-
+-        self._json(
+-            200,
+-            {
+-                "verified": True,
+-                "username": row["username"],
+-                "tier": row["tier"],
+-            },
+-        )
++        status, payload = verify_recovery_strict(body.get("username"), body.get("recovery_code"))
++        self._json(status, payload)
+ 
+ 
+ def main() -> None:
+-    ThreadingHTTPServer(("0.0.0.0", 8000), UrkuAccountsHandler).serve_forever()
++    ThreadingHTTPServer(("0.0.0.0", 8000), PatchedUrkuAccountsHandler).serve_forever()
+ 
+ 
+ if __name__ == "__main__":

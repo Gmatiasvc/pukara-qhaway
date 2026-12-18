@@ -1,0 +1,38 @@
+{
+  "id": "lab-03-client-bundling",
+  "number": "03",
+  "slug": "client-bundling",
+  "title": "Empaquetado Frontend, Source Maps y Secretos BFF",
+  "book": 1,
+  "chapter": "I",
+  "chapter_name": "Superficie de Exposición (Mask'ay)",
+  "module": "Empaquetado Seguro en Aplicaciones Cliente",
+  "difficulty": "Básico",
+  "estimated_minutes": 25,
+  "stack": ["Nginx 1.27", "Python 3.12 BFF", "Vite/SPA Bundle"],
+  "default_flag": "PQ{pq_demo_03_sourcemap_leaked_vite_key}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Endpoint interno `/api/internal/invoices/1001` accesible con la clave `VITE_` recuperada desde el `.js.map`.",
+  "briefing": {
+    "client": "Ayllu Billing SaaS",
+    "sector": "Facturación electrónica empresarial",
+    "context": "La aplicación SPA fue compilada con `sourcemap: true` y publicada detrás de un proxy Nginx. El equipo front-end configuró una variable con prefijo `VITE_` para consultar directamente un microservicio interno de facturación.",
+    "objective": "Inspecciona el bundle JavaScript servido al navegador, localiza el Source Map expuesto (`.js.map`), recupera el código fuente original junto con la credencial privilegiada `X-Internal-Key` y consulta el endpoint interno de facturas para extraer la flag.",
+    "credentials": "Ninguna (caja negra externa; todo el frontend es observable).",
+    "scope": [
+      {
+        "label": "SPA y API de Facturación (Nginx + Backend)",
+        "scheme": "http",
+        "port": 8003,
+        "path": "/",
+        "notes": "Incluye activos compilados en `/assets/billing-client.js`"
+      }
+    ]
+  },
+  "hints": [
+    "Descarga `/` y el script `/assets/billing-client.js`. Observa el comentario final `//# sourceMappingURL=...`.",
+    "Descarga `/assets/billing-client.js.map` y revisa el campo `sourcesContent` para leer el código fuente original y la cabecera `X-Internal-Key` + ruta `/api/internal/invoices/1001`.",
+    "Ejecuta `curl -i -H \"X-Internal-Key: pq_demo_vite_billing_key_7a9c\" http://<IP>:8003/api/internal/invoices/1001` para obtener la flag."
+  ],
+  "remediation_summary": "Configurar `sourcemap: \"hidden\"` en Vite purgando `*.map` de `dist/` antes de publicar, bloquear `*.map` en Nginx y trasladar toda clave privilegiada hacia un servidor Backend-for-Frontend (`/api/bff/accounts/<id>/invoices`) con sesión autenticada `HttpOnly`."
+}

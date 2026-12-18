@@ -1,0 +1,38 @@
+{
+  "id": "lab-48-cors-policy-governance",
+  "number": "48",
+  "slug": "cors-policy-governance",
+  "title": "Gobierno de Políticas CORS",
+  "book": 2,
+  "chapter": "IX",
+  "chapter_name": "Aislamiento en el Navegador (Llanthu)",
+  "module": "Gobierno de Políticas CORS",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 20,
+  "stack": ["Python 3.12", "CORS Policy", "Exact Origin Allowlist"],
+  "default_flag": "PQ{pq_demo_48_cors_policy_governance}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Respuesta de GET /api/v1/profile/keys cuando la política CORS refleja un origen externo arbitrario junto con Access-Control-Allow-Credentials: true.",
+  "briefing": {
+    "client": "Andes DataAPI",
+    "sector": "API de perfil y credenciales de prueba corporativas",
+    "context": "El servicio responde a GET y OPTIONS /api/v1/profile/keys reflejando dinámicamente cualquier cabecera Origin recibida dentro de Access-Control-Allow-Origin junto con Access-Control-Allow-Credentials: true.",
+    "objective": "Audita GET y OPTIONS /api/v1/profile/keys con orígenes externos (incluyendo null o subdominios simulados) para verificar si existe lista blanca exacta de orígenes autorizados.",
+    "credentials": "Ninguna (perfil y llaves de prueba de laboratorio en /api/v1/profile/keys).",
+    "scope": [
+      {
+        "label": "Servicio Andes DataAPI",
+        "scheme": "http",
+        "port": 8048,
+        "path": "/",
+        "notes": "Soporta GET / y GET/OPTIONS /api/v1/profile/keys"
+      }
+    ]
+  },
+  "hints": [
+    "Envía una solicitud GET /api/v1/profile/keys incluyendo una cabecera Origin externa o el valor opaco null.",
+    "Comprueba si las cabeceras de respuesta incluyen Access-Control-Allow-Origin reflejado y Access-Control-Allow-Credentials: true.",
+    "Verifica en el parche que ALLOWED_ORIGINS = {\"https://portal.andes.local\"} solo emita Access-Control-Allow-Origin y Vary: Origin para dicho origen exacto y rechace orígenes externos."
+  ],
+  "remediation_summary": "Aplicar una lista blanca estática exacta ALLOWED_ORIGINS = {\"https://portal.andes.local\"}, emitir Access-Control-Allow-Origin junto con Vary: Origin únicamente para orígenes permitidos y omitir cabeceras CORS rechazando con 403 los orígenes externos o null."
+}

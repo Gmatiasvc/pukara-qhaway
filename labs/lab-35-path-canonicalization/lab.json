@@ -1,0 +1,38 @@
+{
+  "id": "lab-35-path-canonicalization",
+  "number": "35",
+  "slug": "path-canonicalization",
+  "title": "Canonicalización de Rutas en Disco",
+  "book": 2,
+  "chapter": "VII",
+  "chapter_name": "Fronteras de Ejecución en Servidor (Yaykuy)",
+  "module": "Canonicalización de Rutas en Disco",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 20,
+  "stack": ["Python 3.12", "Path Canonicalization", "Directory Boundary"],
+  "default_flag": "PQ{pq_demo_35_path_canonicalization}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Archivo de configuración privada fuera de public_reports/ accesible mediante GET /api/v1/reports/read cuando la ruta se resuelve por concatenación simple.",
+  "briefing": {
+    "client": "Quipu Reports",
+    "sector": "Portal de consulta de reportes financieros y resúmenes trimestrales",
+    "context": "El servicio inicializa un almacenamiento temporal aislado con reportes públicos en public_reports/ y secretos de configuración en private_config/. El endpoint GET /api/v1/reports/read concatena directamente el parámetro file sobre public_reports/ sin validar nombres de archivo ni permanencia dentro de la frontera pública.",
+    "objective": "Audita GET /api/v1/reports/read para comprobar si las rutas solicitadas quedan estrictamente confinadas en public_reports/ tras su canonicalización.",
+    "credentials": "Ninguna (endpoint público de consulta de reportes).",
+    "scope": [
+      {
+        "label": "Portal Quipu Reports",
+        "scheme": "http",
+        "port": 8035,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health y GET /api/v1/reports/read?file=..."
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / y verifica la lectura nominal de q1_summary.txt en GET /api/v1/reports/read.",
+    "Observa cómo procesa GET /api/v1/reports/read?file=<conceptual_placeholder> las referencias relativas respecto a public_reports/.",
+    "Comprueba en el parche que file cumpla ^[a-zA-Z0-9_-]+\\.txt$ y que resolved.is_relative_to(PUBLIC_DIR.resolve()) bloquee salidas de frontera."
+  ],
+  "remediation_summary": "Validar el nombre de archivo contra ^[a-zA-Z0-9_-]+\\.txt$, canonicalizar con Path.resolve() y exigir resolved.is_relative_to(PUBLIC_DIR.resolve()), rechazando cualquier entrada fuera de frontera con 400 o 403."
+}

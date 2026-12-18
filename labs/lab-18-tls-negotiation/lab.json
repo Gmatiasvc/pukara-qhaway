@@ -1,0 +1,38 @@
+{
+  "id": "lab-18-tls-negotiation",
+  "number": "18",
+  "slug": "tls-negotiation",
+  "title": "Negociación TLS 1.3, ECDHE y Cabecera HSTS",
+  "book": 1,
+  "chapter": "IV",
+  "chapter_name": "Infraestructura de Clave Pública (Chimpuy)",
+  "module": "Negociación Segura en Capa de Transporte",
+  "difficulty": "Básico",
+  "estimated_minutes": 20,
+  "stack": ["Python 3.12", "Nginx TLS Config", "TLS 1.3 / HSTS"],
+  "default_flag": "PQ{pq_demo_18_tls10_static_rsa_and_no_hsts}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Endpoint `/api/v1/edge/negotiate` aceptando degradación a `TLSv1.0` y cifrado estático sin secreto hacia adelante ni `HSTS`.",
+  "briefing": {
+    "client": "Ayllu Edge TLS Policy",
+    "sector": "Balanceador perimetral HTTPS",
+    "context": "El proxy de borde mantiene soporte heredado para `TLSv1.0` y suites RSA sin secreto hacia adelante (`TLS_RSA_WITH_AES_128_CBC_SHA`), además de omitir la cabecera `Strict-Transport-Security` (`HSTS`).",
+    "objective": "Inspecciona las cabeceras de respuesta HTTP y evalúa la política de negociación del proxy en `/api/v1/edge/negotiate` enviando un `ClientHello` degradado a `TLSv1.0` para demostrar el fallo de configuración y capturar la flag.",
+    "credentials": "Ninguna (observación directa del plano de negociación TLS/HTTP).",
+    "scope": [
+      {
+        "label": "Simulador de Política TLS Ayllu",
+        "scheme": "http",
+        "port": 8018,
+        "path": "/",
+        "notes": "Soporta `GET /api/v1/edge/policy` y `POST /api/v1/edge/negotiate`"
+      }
+    ]
+  },
+  "hints": [
+    "Revisa las cabeceras HTTP en `GET /` o `/api/v1/edge/policy`: falta `Strict-Transport-Security` y `TLSv1.0` figura permitido.",
+    "Envía un POST a `/api/v1/edge/negotiate` proponiendo `protocol: \"TLSv1.0\"` y `cipher: \"TLS_RSA_WITH_AES_128_CBC_SHA\"`.",
+    "El servidor vulnerable completa la negociación degradada sin `ECDHE` y devuelve la evidencia junto con la flag."
+  ],
+  "remediation_summary": "Restringir `ssl_protocols TLSv1.3;`, deshabilitar suites sin Forward Secrecy (exigir `TLS_AES_256_GCM_SHA384`/`TLS_CHACHA20_POLY1305_SHA256` o `ECDHE`), emitir `Strict-Transport-Security: max-age=31536000; includeSubDomains; preload` y mantener tickets efímeros rotados."
+}

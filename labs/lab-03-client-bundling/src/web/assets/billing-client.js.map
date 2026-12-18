@@ -1,0 +1,9 @@
+{
+  "version": 3,
+  "file": "billing-client.js",
+  "sources": ["src/services/billingClient.js"],
+  "sourcesContent": [
+    "// src/services/billingClient.js (antipatrón vulnerable Vite/React)\n// VITE_BILLING_SECRET_KEY inyectada estáticamente en build time\nconst INTERNAL_KEY = \"pq_demo_vite_billing_key_7a9c\";\n\nexport async function fetchInvoices(accountId) {\n  // Ruta interna expuesta detrás del mismo origen para compatibilidad SPA\n  return fetch(`/api/internal/invoices/${accountId}`, {\n    headers: { \"X-Internal-Key\": INTERNAL_KEY }\n  });\n}\n"
+  ],
+  "mappings": "AAAA"
+}

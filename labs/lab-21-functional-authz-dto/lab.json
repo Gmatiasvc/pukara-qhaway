@@ -1,0 +1,38 @@
+{
+  "id": "lab-21-functional-authz-dto",
+  "number": "21",
+  "slug": "functional-authz-dto",
+  "title": "Autorización Funcional e Integridad de DTOs",
+  "book": 1,
+  "chapter": "V",
+  "chapter_name": "Control de Acceso (Kichay)",
+  "module": "Autorización Funcional e Integridad de DTOs",
+  "difficulty": "Básico",
+  "estimated_minutes": 20,
+  "stack": ["Python 3.12", "SQLite", "RBAC / Strict DTO"],
+  "default_flag": "PQ{pq_demo_21_functional_authz_dto}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Endpoint administrativo `GET /api/v1/admin/audit-export`, accesible sin rol `admin` y expuesto además tras escalar `role` mediante `PATCH /api/v1/profile`.",
+  "briefing": {
+    "client": "Chaski Workspace",
+    "sector": "Plataforma colaborativa y auditoría corporativa",
+    "context": "El servicio de perfiles aplica el cuerpo JSON recibido en `PATCH /api/v1/profile` directamente sobre el registro del usuario (permitiendo modificar `role`), mientras que el endpoint administrativo `/api/v1/admin/audit-export` solo comprueba autenticación sin exigir rol `admin`.",
+    "objective": "Inicia sesión como `colaborador`, inspecciona tu perfil en `GET /api/v1/profile`, comprueba la asignación masiva de `role` mediante `PATCH /api/v1/profile` y valida el control funcional en `GET /api/v1/admin/audit-export`.",
+    "credentials": "Cuenta estándar: `colaborador` / `pq_demo_21_chaski_member`.",
+    "scope": [
+      {
+        "label": "Servicio de Perfiles Chaski Workspace",
+        "scheme": "http",
+        "port": 8021,
+        "path": "/",
+        "notes": "Soporta `/api/v1/auth/login`, `/api/v1/profile` y `/api/v1/admin/audit-export`"
+      }
+    ]
+  },
+  "hints": [
+    "Autentícate en `POST /api/v1/auth/login` con `colaborador` / `pq_demo_21_chaski_member`.",
+    "Envía `PATCH /api/v1/profile` con `{\"role\": \"admin\"}` y vuelve a consultar `GET /api/v1/profile` para confirmar la mutación del privilegio.",
+    "Consulta `GET /api/v1/admin/audit-export` con el token Bearer para observar la ausencia de verificación RBAC y obtener la flag."
+  ],
+  "remediation_summary": "Filtrar toda entrada de `PATCH /api/v1/profile` mediante un DTO estricto con lista blanca explícita (`display_name`, `locale`), rechazar campos privilegiados con `400` e imponer verificación RBAC obligatoria (`role == 'admin'`, `403` en caso contrario) en `/api/v1/admin/audit-export`."
+}

@@ -1,0 +1,19 @@
+services:
+  app:
+    build:
+      context: ./src
+    container_name: pq-lab-69-app
+    environment:
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_69_linux_capabilities_partitioning}}
+    volumes:
+      - ./patch/app.py:/app/app.py:ro
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8069:8000"
+    networks:
+      - pq-net-69
+    restart: unless-stopped
+
+networks:
+  pq-net-69:
+    name: pq-net-69
+    driver: bridge

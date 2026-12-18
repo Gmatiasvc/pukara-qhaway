@@ -1,0 +1,38 @@
+{
+  "id": "lab-23-oauth2-pkce",
+  "number": "23",
+  "slug": "oauth2-pkce",
+  "title": "Delegación Segura con OAuth 2.0",
+  "book": 1,
+  "chapter": "V",
+  "chapter_name": "Control de Acceso (Kichay)",
+  "module": "Delegación Segura con OAuth 2.0",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": ["Python 3.12", "OAuth 2.0", "PKCE S256 / RFC 9700"],
+  "default_flag": "PQ{pq_demo_23_oauth2_pkce}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Endpoint `GET /api/v1/userinfo` accesible mediante token obtenido en `/oauth/token` tras emitir código hacia un `redirect_uri` manipulado sin `state` ni verificación PKCE.",
+  "briefing": {
+    "client": "Inti SSO",
+    "sector": "Proveedor corporativo de identidad OAuth 2.0",
+    "context": "El endpoint `/oauth/authorize` valida `redirect_uri` mediante prefijo laxo (`startswith(\"http://app.inti.local\")`) y omite los controles `state` y PKCE (`S256`). Asimismo, `/oauth/token` intercambia códigos sin verificar `code_verifier` ni coincidencia exacta de `redirect_uri`.",
+    "objective": "Solicita un código de autorización en `GET /oauth/authorize` usando `client_id=inti-portal` y un `redirect_uri` que abuse de la validación por prefijo sin PKCE ni `state`, canjéalo en `POST /oauth/token` sin `code_verifier` y consulta `GET /api/v1/userinfo`.",
+    "credentials": "Cliente registrado: `client_id=inti-portal`, `redirect_uri` oficial: `http://app.inti.local/callback`.",
+    "scope": [
+      {
+        "label": "Proveedor de Identidad Inti SSO",
+        "scheme": "http",
+        "port": 8023,
+        "path": "/",
+        "notes": "Soporta `/oauth/authorize`, `/oauth/token` y `/api/v1/userinfo`"
+      }
+    ]
+  },
+  "hints": [
+    "Revisa `GET /` para ver el `client_id` registrado (`inti-portal`) y el prefijo de `redirect_uri` aceptado.",
+    "Envía `GET /oauth/authorize?response_type=code&client_id=inti-portal&redirect_uri=http://app.inti.local.evil.test/cb` sin `state` ni `code_challenge`.",
+    "Intercambia el `code` recibido en `POST /oauth/token` con `{\"grant_type\":\"authorization_code\",\"client_id\":\"inti-portal\",\"code\":\"...\"}` y úsalo como Bearer en `GET /api/v1/userinfo`."
+  ],
+  "remediation_summary": "Aplicar lista blanca exacta de `redirect_uri`, exigir `state` obligatorio, imponer PKCE `S256` verificando `BASE64URL(SHA256(code_verifier)) == code_challenge` con `hmac.compare_digest`, comprobar `redirect_uri` exacto en `/oauth/token` y consumir el código en un solo uso."
+}

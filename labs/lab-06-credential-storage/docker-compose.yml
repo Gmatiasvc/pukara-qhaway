@@ -1,0 +1,17 @@
+services:
+  auth:
+    build:
+      context: ./src
+    container_name: pq-lab-06-auth
+    environment:
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_06_unsalted_hash_collision_risk}}
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8006:8000"
+    networks:
+      - pq-net-06
+    restart: unless-stopped
+
+networks:
+  pq-net-06:
+    name: pq-net-06
+    driver: bridge

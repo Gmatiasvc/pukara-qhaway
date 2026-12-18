@@ -1,0 +1,168 @@
+--- src/app.py	2026-12-17 22:21:49.722697100 -0500
++++ patch/app.py	2026-12-17 22:21:50.722716399 -0500
+@@ -1,21 +1,95 @@
+-"""Mayu Telemetry — escenario base que conserva PII y tokens crudos en eventos."""
++"""Mayu Telemetry endurecido — saneamiento regex, seudónimos HMAC y bloqueo de campos prohibidos."""
+ 
++import hashlib
++import hmac
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ import json
+ import os
++import re
+ import threading
+ 
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_56_analytics_pii_sanitization}")
++PSEUDONYM_SECRET = os.environ.get(
++    "MAYU_PSEUDONYM_KEY", "pq_demo_mayu_telemetry_hmac_key_2026_v1"
++).encode("utf-8")
++PSEUDONYM_KEY = hmac.new(PSEUDONYM_SECRET, b"mayu:telemetry:pseudonym:v1", hashlib.sha256).digest()
++
++FORBIDDEN_FIELDS = {
++    "authorization",
++    "x-api-key",
++    "api_key",
++    "cookie",
++    "set-cookie",
++    "raw_token",
++    "token",
++    "access_token",
++    "refresh_token",
++    "password",
++    "secret",
++    "auth_header",
++}
++
++TOKEN_RE = re.compile(
++    r"\b(?:Bearer\s+[A-Za-z0-9._~+/=-]{8,}|PQ\{[^}]+\}|(?:pq_demo|tok_live|sk_live|api_key)[A-Za-z0-9._-]{4,})\b",
++    re.IGNORECASE,
++)
++EMAIL_RE = re.compile(r"\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b")
++NATIONAL_ID_RE = re.compile(
++    r"\b(?:DNI|DOC|NID|CIT)[-_:\s]?\d{6,12}\b|\b\d{8,12}\b",
++    re.IGNORECASE,
++)
++
++
++def pseudonymize(kind: str, raw_value: str) -> str:
++    """Genera un token seudónimo determinista HMAC-SHA256 con prefijo tok_<hex>."""
++    digest = hmac.new(
++        PSEUDONYM_KEY,
++        f"{kind}:{raw_value.strip()}".encode("utf-8"),
++        hashlib.sha256,
++    ).hexdigest()[:16]
++    return f"tok_{digest}"
++
++
++def sanitize_text(text: str) -> str:
++    """Reemplaza tokens, correos y documentos nacionales detectados por seudónimos HMAC."""
++    scrubbed = TOKEN_RE.sub(lambda m: pseudonymize("token", m.group(0)), text)
++    scrubbed = EMAIL_RE.sub(lambda m: pseudonymize("email", m.group(0)), scrubbed)
++    scrubbed = NATIONAL_ID_RE.sub(lambda m: pseudonymize("doc", m.group(0)), scrubbed)
++    return scrubbed
++
++
++def sanitize_value(value: object) -> object:
++    """Sanea recursivamente diccionarios, listas y cadenas eliminando campos prohibidos."""
++    if isinstance(value, dict):
++        clean: dict = {}
++        for k, v in value.items():
++            key_str = str(k)
++            if key_str.strip().lower() in FORBIDDEN_FIELDS:
++                continue
++            clean[key_str] = sanitize_value(v)
++        return clean
++    if isinstance(value, list):
++        return [sanitize_value(item) for item in value]
++    if isinstance(value, str):
++        return sanitize_text(value)
++    return value
++
++
++def sanitize_event(event: dict) -> dict:
++    """Aplica la tubería obligatoria de saneamiento previo a persistencia y exportación."""
++    sanitized = sanitize_value(event)
++    if not isinstance(sanitized, dict):
++        raise ValueError("invalid_event_structure")
++    return sanitized
+ 
+-EVENTS_LOCK = threading.Lock()
+-EVENTS: list[dict] = [
++
++_SEED_RAW_EVENTS = [
+     {
+         "event_id": "evt-1001",
+         "service": "portal-auth",
+         "action": "login_ok",
+         "message": "Usuario ana.quispe@mayu.example autenticado con DNI-00012345",
+         "headers": {
+-            "Authorization": f"Bearer {FLAG}",
++            "Authorization": "Bearer pq_demo_synthetic_secret_token",
+             "X-Request-Id": "req-1001",
+         },
+     },
+@@ -28,8 +102,11 @@
+     },
+ ]
+ 
++EVENTS_LOCK = threading.Lock()
++EVENTS: list[dict] = [sanitize_event(item) for item in _SEED_RAW_EVENTS]
++
+ 
+-class TelemetryHandler(BaseHTTPRequestHandler):
++class PatchedTelemetryHandler(BaseHTTPRequestHandler):
+     def log_message(self, format: str, *args) -> None:  # noqa: A002
+         return
+ 
+@@ -52,7 +129,7 @@
+ 
+     def do_GET(self) -> None:  # noqa: N802
+         if self.path == "/health":
+-            self._json(200, {"status": "ok", "service": "mayu-telemetry", "sanitization_mode": "raw-unfiltered"})
++            self._json(200, {"status": "ok", "service": "mayu-telemetry", "sanitization_mode": "hmac-pseudonymized-pipeline"})
+             return
+         if self.path == "/":
+             self._json(
+@@ -60,13 +137,14 @@
+                 {
+                     "service": "mayu-telemetry",
+                     "endpoints": ["/health", "/api/v1/telemetry/ingest", "/api/v1/telemetry/events"],
++                    "forbidden_fields": sorted(FORBIDDEN_FIELDS),
+                 },
+             )
+             return
+         if self.path == "/api/v1/telemetry/events":
+             with EVENTS_LOCK:
+-                snapshot = list(EVENTS)
+-            self._json(200, {"events": snapshot, "count": len(snapshot)})
++                snapshot = [sanitize_event(ev) for ev in EVENTS]
++            self._json(200, {"events": snapshot, "count": len(snapshot), "sanitized": True})
+             return
+         self._json(404, {"error": "not_found"})
+ 
+@@ -79,20 +157,15 @@
+             self._json(400, {"error": "invalid_json"})
+             return
+ 
+-        # Defecto: almacena payload y cabeceras sensibles en bruto sin saneamiento
+-        event = dict(body)
+-        if "Authorization" in self.headers:
+-            event.setdefault("headers", {})
+-            if isinstance(event["headers"], dict):
+-                event["headers"]["Authorization"] = self.headers["Authorization"]
++        clean_event = sanitize_event(body)
+         with EVENTS_LOCK:
+-            event.setdefault("event_id", f"evt-{1000 + len(EVENTS) + 1}")
+-            EVENTS.append(event)
+-        self._json(202, {"accepted": True, "event_id": event["event_id"], "sanitized": False})
++            clean_event.setdefault("event_id", f"evt-{1000 + len(EVENTS) + 1}")
++            EVENTS.append(clean_event)
++        self._json(202, {"accepted": True, "event_id": clean_event["event_id"], "sanitized": True})
+ 
+ 
+ def main() -> None:
+-    ThreadingHTTPServer(("0.0.0.0", 8000), TelemetryHandler).serve_forever()
++    ThreadingHTTPServer(("0.0.0.0", 8000), PatchedTelemetryHandler).serve_forever()
+ 
+ 
+ if __name__ == "__main__":

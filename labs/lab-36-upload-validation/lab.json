@@ -1,0 +1,38 @@
+{
+  "id": "lab-36-upload-validation",
+  "number": "36",
+  "slug": "upload-validation",
+  "title": "Validación de Archivos Cargados",
+  "book": 2,
+  "chapter": "VII",
+  "chapter_name": "Fronteras de Ejecución en Servidor (Yaykuy)",
+  "module": "Validación de Archivos Cargados",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 20,
+  "stack": ["Python 3.12", "Upload Validation", "Magic Bytes Inspection"],
+  "default_flag": "PQ{pq_demo_36_upload_validation}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Respuesta de GET /api/v1/uploads/inventory tras registrar un archivo con nombre de configuración reservado en el repositorio.",
+  "briefing": {
+    "client": "Wasi Uploads",
+    "sector": "Repositorio documental y recepción de comprobantes",
+    "context": "El servicio recibe cargas codificadas en Base64 y registra los archivos confiando únicamente en el filename y content_type declarados por el cliente, sin inspeccionar la cabecera binaria real ni aislar los nombres almacenados.",
+    "objective": "Audita POST /api/v1/uploads y GET /api/v1/uploads/inventory para comprobar si el servidor valida firmas mágicas reales, límites de tamaño y generación segura de identificadores.",
+    "credentials": "Ninguna (endpoint público de carga documental).",
+    "scope": [
+      {
+        "label": "Servicio de Cargas Wasi Uploads",
+        "scheme": "http",
+        "port": 8036,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health, GET /api/v1/uploads/inventory y POST /api/v1/uploads"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / y GET /api/v1/uploads/inventory para conocer el contrato JSON y el estado inicial del almacenamiento.",
+    "Evalúa cómo responde POST /api/v1/uploads y GET /api/v1/uploads/inventory al enviar {\"filename\": \"<conceptual_placeholder>\", \"content_type\": \"application/pdf\", \"data_b64\": \"...\"} sin firma binaria válida.",
+    "Comprueba en el parche que la decodificación Base64 sea estricta, el tamaño no supere 65536 bytes, la cabecera mágica sea PDF o PNG real y el nombre guardado use uuid4().hex."
+  ],
+  "remediation_summary": "Decodificar Base64 en modo estricto, limitar el tamaño máximo a 65536 bytes, verificar cabeceras mágicas reales (%PDF- o PNG), descartar el filename del cliente y asignar un identificador UUID con extensión derivada del tipo binario real."
+}

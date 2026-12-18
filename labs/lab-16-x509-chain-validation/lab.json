@@ -1,0 +1,38 @@
+{
+  "id": "lab-16-x509-chain-validation",
+  "number": "16",
+  "slug": "x509-chain-validation",
+  "title": "Validación Completa de Cadenas X.509 (RFC 5280)",
+  "book": 1,
+  "chapter": "IV",
+  "chapter_name": "Infraestructura de Clave Pública (Chimpuy)",
+  "module": "Validación de Cadenas X.509",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": ["Python 3.12", "X.509 / RFC 5280", "Chain Validation"],
+  "default_flag": "PQ{pq_demo_16_leaf_used_as_ca_bypass}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Endpoint `/api/v1/tls/verify-cert` aceptando cadenas X.509 firmadas por un certificado hoja sin `cA: true` ni verificación SAN.",
+  "briefing": {
+    "client": "Chimpuy Trust Broker",
+    "sector": "Validación de identidades entre pasarelas TLS",
+    "context": "El servicio verifica certificados de clientes presentados como cadena JSON/PEM en `/api/v1/tls/verify-cert`, pero solo comprueba la vigencia temporal (`not_after`) e ignora `basicConstraints.is_ca`, el anclaje hacia la Root CA de confianza y la coincidencia de `SAN`.",
+    "objective": "Inspecciona la cadena legítima de ejemplo en `/api/v1/tls/sample-chain`, comprueba que el validador acepta una cadena alterada donde un certificado hoja (`is_ca: false`) actúa como emisor para `admin.chimpuy.local` y recupera la flag.",
+    "credentials": "Ninguna (cadena de ejemplo pública en `/api/v1/tls/sample-chain`).",
+    "scope": [
+      {
+        "label": "Validador X.509 Chimpuy",
+        "scheme": "http",
+        "port": 8016,
+        "path": "/",
+        "notes": "Soporta `GET /api/v1/tls/sample-chain` y `POST /api/v1/tls/verify-cert`"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta `GET /api/v1/tls/sample-chain` para ver la estructura de certificados (`subject`, `issuer`, `san`, `is_ca`, `not_after`, `sig`).",
+    "El validador vulnerable en `/api/v1/tls/verify-cert` ni valida la firma contra `Root CA` ni comprueba `is_ca == True` en emisores intermedios ni que `san` coincida con el host esperado.",
+    "Envía en `POST /api/v1/tls/verify-cert` una cadena con certificado hoja que tenga `san: \"admin.chimpuy.local\"` y `not_after` vigente para obtener la flag."
+  ],
+  "remediation_summary": "Validar la cadena completa hasta un almacén raíz anclado (firmas HMAC/asimétricas verificadas por eslabón), exigir `is_ca: true` y `keyCertSign` en todo emisor intermedio (RFC 5280), y comprobar estrictamente `SAN` y ventana temporal."
+}

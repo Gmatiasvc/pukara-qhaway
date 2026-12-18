@@ -1,0 +1,8 @@
+[core]
+	repositoryformatversion = 0
+	filemode = true
+	bare = false
+[remote "origin"]
+	url = https://git.pukara.local/kuntur/portal-tracking.git
+	fetch = +refs/heads/*:refs/remotes/origin/*
+# Nota despliegue QA: sincronizado junto con .env.bak en raíz web

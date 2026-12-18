@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pukara Qhaway · Control Plane de Laboratorios</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="command-bar">
+    <div class="command-bar-inner">
+      <div class="brand-block">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <path d="M9 12l2 2 4-4"/>
+          </svg>
+        </div>
+        <h1 class="brand-title">Pukara Qhaway · Control Plane de Laboratorios</h1>
+      </div>
+
+      <div class="header-status-group">
+        <div id="docker-pill" class="telemetry-pill"><span class="dot" aria-hidden="true"></span><span>Verificando Docker…</span></div>
+        <div id="progress-pill" class="telemetry-pill tabular">0 / 0 completados</div>
+        <button id="net-toggle-btn" class="btn btn-sm" type="button" aria-expanded="false" aria-controls="net-drawer">
+          Red: <span id="net-summary-text" class="tabular">127.0.0.1</span>
+        </button>
+      </div>
+    </div>
+
+    <section id="net-drawer" class="net-drawer" aria-label="Configuración de red y orquestación" hidden>
+      <div class="net-drawer-inner">
+        <div class="actions-row">
+          <span class="kv-label" style="margin:0;">Perfil de red:</span>
+          <div class="segmented" role="group" aria-label="Perfiles de enlace de red">
+            <button id="preset-local-btn" type="button" aria-pressed="true">Local (127.0.0.1)</button>
+            <button id="preset-lan-btn" type="button" aria-pressed="false">Red LAN (192.168.1.50)</button>
+          </div>
+          <label class="checkbox-field">
+            <input id="stop-others-check" type="checkbox" checked />
+            <span>Solo 1 laboratorio activo a la vez</span>
+          </label>
+        </div>
+
+        <div class="net-grid">
+          <div class="field">
+            <label for="bind-ip-input">Bind IP del servidor (<code>LAB_BIND_IP</code>)</label>
+            <input id="bind-ip-input" class="input input-mono" type="text" value="127.0.0.1" spellcheck="false" autocomplete="off" />
+            <div id="bind-ip-error" class="field-error" role="alert" hidden></div>
+          </div>
+
+          <div class="field">
+            <label for="target-host-input">Host objetivo en enlaces y comandos</label>
+            <input id="target-host-input" class="input input-mono" type="text" value="127.0.0.1" spellcheck="false" autocomplete="off" />
+          </div>
+
+          <div class="field" style="align-self:end;">
+            <label class="checkbox-field">
+              <input id="sync-host-check" type="checkbox" checked />
+              <span>Sincronizar host con Bind IP</span>
+            </label>
+          </div>
+        </div>
+
+        <details class="help-disclosure">
+          <summary>Cómo elegir entre modo Local y Red LAN</summary>
+          <p style="margin:0.45rem 0 0;">
+            Usa <strong>Local (127.0.0.1)</strong> cuando auditas desde la misma máquina o mediante túnel SSH (<code>ssh -N -L 8090:127.0.0.1:8090 pukara-lab</code>). Usa <strong>Red LAN</strong> únicamente en tu subred privada con UFW y <code>DOCKER-USER</code> restringidos según <code>docs/DEPLOYMENT.md</code>. El backend rechaza <code>0.0.0.0</code> e IPs públicas.
+          </p>
+        </details>
+      </div>
+    </section>
+  </header>
+
+  <main class="shell">
+    <div id="mobile-catalog-bar" class="mobile-catalog-bar">
+      <span id="mobile-current-label" class="lab-code">Catálogo de misiones</span>
+      <button id="mobile-catalog-toggle" class="btn btn-sm" type="button" aria-expanded="false" aria-controls="catalog-pane">
+        Mostrar catálogo
+      </button>
+    </div>
+
+    <aside id="catalog-pane" class="catalog-pane is-collapsed-mobile" aria-label="Catálogo de laboratorios por capítulo">
+      <div class="catalog-head">
+        <div class="catalog-title-row">
+          <h2>Misiones</h2>
+          <div class="actions-row">
+            <button id="stop-all-btn" class="btn btn-warn btn-sm" type="button" hidden>Detener activos</button>
+            <button id="refresh-btn" class="btn btn-sm" type="button">Actualizar</button>
+          </div>
+        </div>
+        <div class="catalog-filters">
+          <div class="field">
+            <label for="book-filter">Tomo</label>
+            <select id="book-filter" class="select">
+              <option value="all">Todos los tomos</option>
+              <option value="1">Tomo I — Superficie, Cripto, Auth, SQL</option>
+              <option value="2">Tomo II — Servidor, Async, Web, Móvil</option>
+              <option value="3">Tomo III — Heap, Kernel, Red, Nube</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="search-input">Buscar (atajo: /)</label>
+            <input id="search-input" class="input" type="search" placeholder="Tema, capítulo, cliente…" />
+          </div>
+        </div>
+      </div>
+
+      <div id="labs-list" class="labs-scroll" role="region" aria-label="Lista de laboratorios"></div>
+    </aside>
+
+    <section id="detail-pane" class="detail-pane" aria-label="Consola de misión seleccionada"></section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+  <script type="module" src="/static/js/app.js"></script>
+</body>
+</html>

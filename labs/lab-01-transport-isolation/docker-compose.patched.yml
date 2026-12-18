@@ -1,0 +1,41 @@
+services:
+  api:
+    build:
+      context: ./src/api
+    container_name: pq-lab-01-api
+    environment:
+      - API_PORT=8000
+    networks:
+      - pq-net-01
+    restart: unless-stopped
+
+  telemetry:
+    build:
+      context: ./src/telemetry
+    container_name: pq-lab-01-telemetry
+    environment:
+      - TELEMETRY_BIND=127.0.0.1
+      - TELEMETRY_PORT=9100
+    volumes:
+      - ./patch/internal_metrics_socket.py:/app/internal_metrics_socket.py:ro
+    networks:
+      - pq-net-01
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: pq-lab-01-nginx
+    depends_on:
+      - api
+    volumes:
+      - ./patch/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8001:80"
+    networks:
+      - pq-net-01
+    restart: unless-stopped
+
+networks:
+  pq-net-01:
+    name: pq-net-01
+    driver: bridge

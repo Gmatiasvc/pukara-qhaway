@@ -1,0 +1,38 @@
+{
+  "id": "lab-22-transactional-concurrency",
+  "number": "22",
+  "slug": "transactional-concurrency",
+  "title": "Consistencia Transaccional ante Concurrencia",
+  "book": 1,
+  "chapter": "V",
+  "chapter_name": "Control de Acceso (Kichay)",
+  "module": "Consistencia Transaccional ante Concurrencia",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": ["Python 3.12", "SQLite Transactions", "TOCTOU / Concurrency"],
+  "default_flag": "PQ{pq_demo_22_transactional_concurrency}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Endpoint `GET /api/v1/rewards/vip`, desbloqueado cuando el saldo supera `150` créditos tras canjear concurrentemente el cupón único de `100` créditos.",
+  "briefing": {
+    "client": "Qollqa Credits",
+    "sector": "Billetera promocional y beneficios corporativos",
+    "context": "El endpoint `POST /api/v1/coupons/redeem` ejecuta una lectura previa (`SELECT`) seguida de procesamiento en memoria y una escritura tardía (`UPDATE`) sin bloqueo ni transacción `BEGIN IMMEDIATE`, exponiendo una ventana TOCTOU bajo peticiones simultáneas.",
+    "objective": "Inicia sesión como `qollqa_user`, verifica tu saldo inicial (`0`) y dispara peticiones concurrentes contra `POST /api/v1/coupons/redeem` con el cupón `PROMO-QOLLQA-100` para superar el umbral VIP (`150`) y consultar `GET /api/v1/rewards/vip`.",
+    "credentials": "Cuenta estándar: `qollqa_user` / `pq_demo_22_qollqa` · Cupón único: `PROMO-QOLLQA-100`.",
+    "scope": [
+      {
+        "label": "Billetera Promocional Qollqa Credits",
+        "scheme": "http",
+        "port": 8022,
+        "path": "/",
+        "notes": "Soporta `/api/v1/auth/login`, `/api/v1/wallet`, `/api/v1/coupons/redeem` y `/api/v1/rewards/vip`"
+      }
+    ]
+  },
+  "hints": [
+    "Autentícate en `POST /api/v1/auth/login` con `qollqa_user` / `pq_demo_22_qollqa` para obtener el token Bearer.",
+    "Con un único canje de `PROMO-QOLLQA-100` tu saldo llega a `100`, insuficiente para el umbral `150` de `/api/v1/rewards/vip`.",
+    "Lanza múltiples hilos o peticiones en paralelo hacia `POST /api/v1/coupons/redeem` dentro de la ventana TOCTOU de 30 ms y consulta `GET /api/v1/rewards/vip`."
+  ],
+  "remediation_summary": "Serializar el estado crítico con `threading.Lock` y transacción SQLite `BEGIN IMMEDIATE`, aplicando actualización atómica condicional `UPDATE coupons SET redeemed = 1 WHERE code = ? AND redeemed = 0` y verificando `cursor.rowcount == 1`."
+}

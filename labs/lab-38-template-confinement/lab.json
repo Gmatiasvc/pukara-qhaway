@@ -1,0 +1,38 @@
+{
+  "id": "lab-38-template-confinement",
+  "number": "38",
+  "slug": "template-confinement",
+  "title": "Confinamiento en Motores de Plantillas",
+  "book": 2,
+  "chapter": "VII",
+  "chapter_name": "Fronteras de Ejecución en Servidor (Yaykuy)",
+  "module": "Confinamiento en Motores de Plantillas",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 20,
+  "stack": ["Python 3.12", "Template Confinement", "HTML Escaping"],
+  "default_flag": "PQ{pq_demo_38_template_confinement}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Respuesta de POST /api/v1/notifications/render cuando una plantilla suministrada por el cliente accede a rutas internas del contexto.",
+  "briefing": {
+    "client": "Chaski Mailer",
+    "sector": "Servicio de notificaciones transaccionales",
+    "context": "El renderizador acepta plantillas enviadas por el cliente y resuelve rutas con punto sobre el diccionario interno de contexto, mezclando el plano de datos con la estructura de la plantilla.",
+    "objective": "Audita POST /api/v1/notifications/render para evaluar si el motor confina el renderizado a plantillas fijas y variables permitidas.",
+    "credentials": "Ninguna (endpoint público de previsualización de notificaciones).",
+    "scope": [
+      {
+        "label": "Servicio de Notificaciones Chaski Mailer",
+        "scheme": "http",
+        "port": 8038,
+        "path": "/",
+        "notes": "Soporta GET /, GET /api/v1/notifications/templates y POST /api/v1/notifications/render"
+      }
+    ]
+  },
+  "hints": [
+    "Inspecciona GET / y GET /api/v1/notifications/templates para conocer el contrato y los campos de plantilla.",
+    "Evalúa el comportamiento de POST /api/v1/notifications/render cuando la petición incluye una plantilla personalizada del estilo {\"template\": \"<conceptual_placeholder>\"}.",
+    "Comprueba en el parche que solo se permitan template_id estáticos en servidor y claves en ALLOWED_FIELDS escapadas con html.escape."
+  ],
+  "remediation_summary": "Restringir el renderizado a plantillas fijas seleccionadas por template_id en servidor, proyectar únicamente claves en ALLOWED_FIELDS y aplicar html.escape en cada sustitución."
+}

@@ -1,0 +1,38 @@
+{
+  "id": "lab-26-kerberos-hardening",
+  "number": "26",
+  "slug": "kerberos-hardening",
+  "title": "Autenticación Corporativa con Kerberos",
+  "book": 1,
+  "chapter": "V",
+  "chapter_name": "Control de Acceso (Kichay)",
+  "module": "Autenticación Corporativa con Kerberos",
+  "difficulty": "Avanzado",
+  "estimated_minutes": 30,
+  "stack": ["Python 3.12", "Kerberos v5 KDC", "Pre-Auth / AES-256 / SPN ACL"],
+  "default_flag": "PQ{pq_demo_26_kerberos_hardening}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Respuesta de `POST /api/v1/kdc/tgs-req` para el SPN `HTTP/vault.wamani.local` usando un TGT obtenido sin pre-autenticación (`svc_legacy`) bajo `RC4_HMAC`.",
+  "briefing": {
+    "client": "Wamani AD",
+    "sector": "Simulador de KDC interno y políticas de dominio Active Directory",
+    "context": "El controlador de dominio mantiene la cuenta heredada `svc_legacy` con la bandera `DONT_REQUIRE_PREAUTH` y admite `RC4_HMAC` (`etype 23`). Además, el servicio TGS carece de ACL estricta por SPN y concede tickets para `HTTP/vault.wamani.local` a cualquier principal con TGT válido.",
+    "objective": "Inspecciona la política del KDC en `GET /api/v1/kdc/policy`, solicita un TGT en `POST /api/v1/kdc/as-req` para `svc_legacy` con `RC4_HMAC` sin enviar marca temporal de pre-autenticación, y canjea ese TGT en `POST /api/v1/kdc/tgs-req` contra `HTTP/vault.wamani.local`.",
+    "credentials": "Ninguna requerida para `svc_legacy` debido a `DONT_REQUIRE_PREAUTH`.",
+    "scope": [
+      {
+        "label": "Simulador KDC Wamani AD",
+        "scheme": "http",
+        "port": 8026,
+        "path": "/",
+        "notes": "Soporta `/api/v1/kdc/policy`, `/api/v1/kdc/as-req` y `/api/v1/kdc/tgs-req`"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta `GET /api/v1/kdc/policy` para identificar la cuenta con `DONT_REQUIRE_PREAUTH` (`svc_legacy`) y el SPN crítico (`HTTP/vault.wamani.local`).",
+    "Envía `POST /api/v1/kdc/as-req` con `{\"principal\": \"svc_legacy\", \"etype\": \"RC4_HMAC\"}` sin `pa_enc_timestamp` para obtener el `tgt` y el material AS-REP cifrado bajo clave débil.",
+    "Presenta el `tgt` en `POST /api/v1/kdc/tgs-req` con `{\"tgt\": \"...\", \"spn\": \"HTTP/vault.wamani.local\", \"etype\": \"RC4_HMAC\"}` para exponer la configuración crítica y la flag."
+  ],
+  "remediation_summary": "Eliminar `DONT_REQUIRE_PREAUTH` y rechazar cuentas con esa bandera, exigir `PA-ENC-TIMESTAMP` verificado en tiempo constante con ventana <= 300s, restringir tipos de cifrado exclusivamente a `AES256_CTS_HMAC_SHA1`, rotar claves de servicio de alta entropía e imponer ACL explícita por cada SPN en TGS-REQ."
+}

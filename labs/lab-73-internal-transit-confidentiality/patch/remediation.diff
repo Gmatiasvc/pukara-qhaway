@@ -1,0 +1,131 @@
+--- src/app.py	2026-12-17 22:31:19.722476128 -0500
++++ patch/app.py	2026-12-17 22:31:20.726511881 -0500
+@@ -1,18 +1,51 @@
+-"""Tambo ServiceMesh — escenario base en modo permisivo con tráfico interno en texto claro."""
++"""Tambo ServiceMesh endurecido — mTLS estricto y lista blanca exacta de identidades SPIFFE."""
+ 
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ import json
+-import os
++import re
+ 
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_73_internal_transit_confidentiality}")
+ TRUST_DOMAIN = "pukara.local"
+-NOMINAL_SPIFFE_IDS = [
+-    "spiffe://pukara.local/ns/prod/sa/orders-api",
+-    "spiffe://pukara.local/ns/prod/sa/billing-worker",
+-]
++SPIFFE_ID_RE = re.compile(r"^spiffe://pukara\.local(?:/[a-zA-Z0-9._-]+)+$")
++ALLOWED_SPIFFE_IDS = frozenset(
++    {
++        "spiffe://pukara.local/ns/prod/sa/orders-api",
++        "spiffe://pukara.local/ns/prod/sa/billing-worker",
++    }
++)
++
++
++def verify_mesh_descriptor(body: dict) -> dict:
++    """Valida modo estricto mTLS, peer verificado y coincidencia exacta de identidad SPIFFE."""
++    required = ("protocol", "peer_spiffe_id", "mtls_verified")
++    if any(key not in body for key in required):
++        raise ValueError("missing_transport_descriptor_fields")
++
++    protocol = body.get("protocol")
++    peer_spiffe_id = body.get("peer_spiffe_id")
++    mtls_verified = body.get("mtls_verified")
++
++    if not isinstance(protocol, str) or protocol != "mtls":
++        raise PermissionError("strict_mtls_required")
++    if not isinstance(mtls_verified, bool) or mtls_verified is not True:
++        raise PermissionError("mtls_peer_not_verified")
++    if (
++        not isinstance(peer_spiffe_id, str)
++        or not SPIFFE_ID_RE.fullmatch(peer_spiffe_id)
++        or peer_spiffe_id not in ALLOWED_SPIFFE_IDS
++    ):
++        raise PermissionError("unauthorized_spiffe_identity")
++
++    return {
++        "relayed": True,
++        "protocol": "mtls",
++        "peer_spiffe_id": peer_spiffe_id,
++        "mtls_verified": True,
++        "encrypted_transit": True,
++        "mesh_mode": "strict-mtls-spiffe-allowlist",
++    }
+ 
+ 
+-class TamboServiceMeshHandler(BaseHTTPRequestHandler):
++class PatchedTamboServiceMeshHandler(BaseHTTPRequestHandler):
+     def log_message(self, format: str, *args) -> None:  # noqa: A002
+         return
+ 
+@@ -40,7 +73,7 @@
+                 {
+                     "status": "ok",
+                     "service": "tambo-servicemesh",
+-                    "mesh_mode": "permissive-plaintext-allowed",
++                    "mesh_mode": "strict-mtls-spiffe-allowlist",
+                 },
+             )
+             return
+@@ -51,8 +84,8 @@
+                     "service": "tambo-servicemesh",
+                     "endpoints": ["/health", "/api/v1/mesh/relay"],
+                     "trust_domain": TRUST_DOMAIN,
+-                    "sample_spiffe_ids": NOMINAL_SPIFFE_IDS,
+-                    "mesh_policy": "permissive",
++                    "allowed_spiffe_ids": sorted(ALLOWED_SPIFFE_IDS),
++                    "mesh_policy": "strict-mtls",
+                 },
+             )
+             return
+@@ -66,38 +99,19 @@
+         if body is None:
+             self._json(400, {"error": "invalid_json"})
+             return
+-
+-        protocol = body.get("protocol")
+-        peer_spiffe_id = body.get("peer_spiffe_id")
+-        mtls_verified = body.get("mtls_verified")
+-        if not isinstance(protocol, str) or not isinstance(peer_spiffe_id, str) or mtls_verified is None:
+-            self._json(400, {"error": "missing_transport_descriptor_fields"})
+-            return
+-
+-        normalized_proto = protocol.strip().lower()
+-        if normalized_proto not in {"http", "mtls"}:
+-            self._json(400, {"error": "unsupported_protocol"})
+-            return
+-
+-        # Defecto: acepta modo permisivo en texto claro y no valida SPIFFE ID ni mtls_verified
+-        response: dict = {
+-            "relayed": True,
+-            "protocol": normalized_proto,
+-            "peer_spiffe_id": peer_spiffe_id,
+-            "mtls_verified": bool(mtls_verified),
+-            "encrypted_transit": normalized_proto == "mtls",
+-            "mesh_mode": "permissive",
+-        }
+-        if normalized_proto == "http":
+-            response["transit_capture"] = {
+-                "cleartext_channel": True,
+-                "service_credential": FLAG,
+-            }
+-        self._json(200, response)
++        try:
++            result = verify_mesh_descriptor(body)
++        except ValueError as exc:
++            self._json(400, {"error": str(exc)})
++            return
++        except PermissionError as exc:
++            self._json(403, {"relayed": False, "error": str(exc)})
++            return
++        self._json(200, result)
+ 
+ 
+ def main() -> None:
+-    ThreadingHTTPServer(("0.0.0.0", 8000), TamboServiceMeshHandler).serve_forever()
++    ThreadingHTTPServer(("0.0.0.0", 8000), PatchedTamboServiceMeshHandler).serve_forever()
+ 
+ 
+ if __name__ == "__main__":

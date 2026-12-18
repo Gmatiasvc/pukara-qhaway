@@ -1,0 +1,43 @@
+{
+  "id": "lab-57-training-dataset-integrity",
+  "number": "57",
+  "slug": "training-dataset-integrity",
+  "title": "Integridad en Conjuntos de Entrenamiento",
+  "book": 2,
+  "chapter": "XI",
+  "chapter_name": "Ingeniería de Privacidad (Waqaychay)",
+  "module": "Integridad en Conjuntos de Entrenamiento",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": [
+    "Python 3.12",
+    "ML Dataset Registry",
+    "HMAC-SHA256 Manifest",
+    "Outlier Quarantine"
+  ],
+  "default_flag": "PQ{pq_demo_57_training_dataset_integrity}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Configuración interna expuesta en GET /api/v1/datasets/status y aceptación sin verificación en POST /api/v1/datasets/submit.",
+  "briefing": {
+    "client": "Suyay MLRegistry",
+    "sector": "Gobernanza de conjuntos de datos de aprendizaje automático",
+    "context": "El registro acepta lotes de entrenamiento sin comprobar firma HMAC sobre el manifiesto SHA-256, sin validar límites numéricos del esquema y sin controlar la tasa de etiquetas invertidas, además de exponer configuración interna en el estado del servicio.",
+    "objective": "Audita GET /api/v1/datasets/status y POST /api/v1/datasets/submit para comprobar si el registro impone verificación criptográfica del manifiesto, validación estricta de esquema y cuarentena ante anomalías de etiquetado.",
+    "credentials": "Ninguna en el escenario base; el servicio endurecido exige manifiesto SHA-256 canónico firmado con HMAC-SHA256.",
+    "scope": [
+      {
+        "label": "Suyay MLRegistry API",
+        "scheme": "http",
+        "port": 8057,
+        "path": "/",
+        "notes": "Soporta GET /health, GET /api/v1/datasets/status y POST /api/v1/datasets/submit"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET /api/v1/datasets/status para revisar la política activa y la exposición de metadatos internos.",
+    "Evalúa POST /api/v1/datasets/submit enviando lotes sin firma o con características fuera de rango para observar la falta de controles.",
+    "En la versión endurecida, verifica la firma HMAC-SHA256 del hash SHA-256 canónico, los límites numéricos y la cuarentena cuando la razón de etiquetas anómalas supera MAX_OUTLIER_RATIO."
+  ],
+  "remediation_summary": "Verificar firma HMAC-SHA256 sobre el hash SHA-256 canónico del lote antes de procesarlo, imponer esquema estricto con cotas numéricas finitas, poner en cuarentena cualquier lote cuya tasa de inversión de etiquetas supere MAX_OUTLIER_RATIO y no exponer configuración ni secretos internos en los endpoints de estado."
+}

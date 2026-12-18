@@ -1,0 +1,17 @@
+services:
+  app:
+    build:
+      context: ./src
+    container_name: pq-lab-29-app
+    environment:
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_29_observational_query_invariance}}
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8029:8000"
+    networks:
+      - pq-net-29
+    restart: unless-stopped
+
+networks:
+  pq-net-29:
+    name: pq-net-29
+    driver: bridge

@@ -1,0 +1,42 @@
+{
+  "id": "lab-84-supply-chain-integrity",
+  "number": "84",
+  "slug": "supply-chain-integrity",
+  "title": "Integridad de la Cadena de Suministro",
+  "book": 3,
+  "chapter": "XVII",
+  "chapter_name": "Infraestructura Nativa de Nube (Phuyu)",
+  "module": "Integridad de la Cadena de Suministro",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": [
+    "Python 3.12",
+    "Supply Chain Security",
+    "Lockfile SHA-256 & SLSA Provenance"
+  ],
+  "default_flag": "PQ{pq_demo_84_supply_chain_integrity}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Diagnóstico expuesto en POST /api/v1/registry/install cuando el registro instala versiones flotantes o artefactos sin verificar huella SHA-256 ni firma SBOM/procedencia contra el lockfile.",
+  "briefing": {
+    "client": "Suyay ArtifactRegistry",
+    "sector": "Registro corporativo de artefactos y validación de dependencias",
+    "context": "El instalador acepta especificaciones de versión flotantes y omite comprobar el resumen sha256_digest y la firma de procedencia SBOM contra el lockfile fijado.",
+    "objective": "Audita POST /api/v1/registry/install para verificar que el registro exija versión exacta presente en LOCKFILE_DIGESTS, igualdad exacta de sha256_digest y firma HMAC de procedencia SBOM estilo SLSA mediante hmac.compare_digest.",
+    "credentials": "Ninguna en el escenario base; la versión endurecida exige artefactos fijados con digest SHA-256 y firma HMAC SLSA válida.",
+    "scope": [
+      {
+        "label": "Suyay ArtifactRegistry API",
+        "scheme": "http",
+        "port": 8084,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health, GET /api/v1/registry/lockfile y POST /api/v1/registry/install"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET /api/v1/registry/lockfile para revisar los paquetes y versiones fijadas en el lockfile.",
+    "Evalúa POST /api/v1/registry/install con {\"package\": \"<conceptual_placeholder>\", \"version\": \"<conceptual_placeholder>\", \"sha256_digest\": \"\", \"provenance_sig\": \"\", \"sbom_verified\": false} para observar la instalación sin verificación.",
+    "Comprueba en el parche el rechazo HTTP 422 para versiones flotantes, digests inconsistentes, sbom_verified distinto de True y firmas SLSA inválidas."
+  ],
+  "remediation_summary": "Exigir versiones exactas fijadas en LOCKFILE_DIGESTS, verificar igualdad exacta de sha256_digest en tiempo constante con hmac.compare_digest, exigir sbom_verified=True y validar firma HMAC de procedencia SLSA rechazando cualquier discrepancia con HTTP 422."
+}

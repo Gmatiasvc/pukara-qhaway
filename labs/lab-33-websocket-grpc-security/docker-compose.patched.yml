@@ -1,0 +1,19 @@
+services:
+  app:
+    build:
+      context: ./src
+    container_name: pq-lab-33-app
+    environment:
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_33_websocket_grpc_security}}
+    volumes:
+      - ./patch/app.py:/app/app.py:ro
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8033:8000"
+    networks:
+      - pq-net-33
+    restart: unless-stopped
+
+networks:
+  pq-net-33:
+    name: pq-net-33
+    driver: bridge

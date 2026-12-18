@@ -1,0 +1,38 @@
+{
+  "id": "lab-11-aead-cookies",
+  "number": "11",
+  "slug": "aead-cookies",
+  "title": "Integridad de Cookies y Cifrado Autenticado (AEAD)",
+  "book": 1,
+  "chapter": "II",
+  "chapter_name": "Autenticación Criptográfica (Rikch'ay)",
+  "module": "Cifrado Autenticado de Cookies",
+  "difficulty": "Básico",
+  "estimated_minutes": 20,
+  "stack": ["Python 3.12", "Encrypt-then-MAC", "Cookie Integrity + AAD"],
+  "default_flag": "PQ{pq_demo_11_unauthenticated_cookie_tamper}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Endpoint `/api/v1/admin/discounts` accesible tras alterar una cookie no autenticada sin etiqueta de integridad.",
+  "briefing": {
+    "client": "Qori Commerce Cart",
+    "sector": "Comercio electrónico B2C",
+    "context": "El servicio serializa el estado de sesión del carrito en una cookie Base64URL sin firma criptográfica ni etiqueta de autenticación AEAD, y distingue mensajes de error entre decodificación inválida y autorización denegada.",
+    "objective": "Inicia una sesión de cliente en `/api/v1/cart/init`, inspecciona el valor codificado de la cookie `qori_prefs`, verifica la ausencia de etiqueta MAC alterando el atributo de rol y consulta `/api/v1/admin/discounts` para obtener la flag.",
+    "credentials": "Ninguna (sesión de invitado generada en `/api/v1/cart/init`).",
+    "scope": [
+      {
+        "label": "Servicio de Sesiones Qori",
+        "scheme": "http",
+        "port": 8011,
+        "path": "/",
+        "notes": "Soporta `/api/v1/cart/init` y `/api/v1/admin/discounts`"
+      }
+    ]
+  },
+  "hints": [
+    "Haz `GET /api/v1/cart/init` y decodifica en Base64URL la cookie `qori_prefs` (`{\"user\":\"guest\",\"role\":\"customer\"}`).",
+    "La cookie carece de firma HMAC o etiqueta GCM/AEAD: el servidor decodifica el JSON directamente y confía en el campo `role`.",
+    "Codifica en Base64URL `{\"user\":\"guest\",\"role\":\"admin\"}` y envíalo en `Cookie: qori_prefs=...` hacia `GET /api/v1/admin/discounts`."
+  ],
+  "remediation_summary": "Implementar esquema Encrypt-then-MAC / AEAD (`AES-256-GCM` o flujo autenticado con nonce CSPRNG de 96 bits + `HMAC-SHA256` verificando `hmac.compare_digest` antes de descifrar y vinculando el nombre de cookie como AAD), rechazando uniformemente cualquier cookie alterada con `401`."
+}

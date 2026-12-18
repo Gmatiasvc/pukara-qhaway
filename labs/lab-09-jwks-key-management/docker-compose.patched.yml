@@ -1,0 +1,17 @@
+services:
+  jwks:
+    build:
+      context: ./src
+    container_name: pq-lab-09-jwks
+    volumes:
+      - ./patch/app.py:/app/app.py:ro
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8009:8000"
+    networks:
+      - pq-net-09
+    restart: unless-stopped
+
+networks:
+  pq-net-09:
+    name: pq-net-09
+    driver: bridge

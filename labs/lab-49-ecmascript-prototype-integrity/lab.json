@@ -1,0 +1,38 @@
+{
+  "id": "lab-49-ecmascript-prototype-integrity",
+  "number": "49",
+  "slug": "ecmascript-prototype-integrity",
+  "title": "Integridad de Prototipos en ECMAScript",
+  "book": 2,
+  "chapter": "IX",
+  "chapter_name": "Aislamiento en el Navegador (Llanthu)",
+  "module": "Integridad de Prototipos en ECMAScript",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": ["Python 3.12", "Prototype Pollution Simulation", "MappingProxyType"],
+  "default_flag": "PQ{pq_demo_49_ecmascript_prototype_integrity}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Respuesta de GET /api/v1/admin/status cuando POST /api/v1/preferences/merge muta DEFAULT_PROTOTYPE activando is_admin=True mediante claves especiales no filtradas.",
+  "briefing": {
+    "client": "Kuntur ConfigMerger",
+    "sector": "Servicio de fusión recursiva de preferencias JSON",
+    "context": "El motor de fusión recursiva en POST /api/v1/preferences/merge procesa objetos JSON sin filtrar claves especiales (__proto__, constructor, prototype), permitiendo mutar la plantilla compartida DEFAULT_PROTOTYPE.",
+    "objective": "Audita POST /api/v1/preferences/merge y GET /api/v1/admin/status para comprobar si la fusión recursiva aísla claves reservadas de prototipo o propaga mutaciones globales entre peticiones.",
+    "credentials": "Ninguna (endpoint público de personalización de preferencias).",
+    "scope": [
+      {
+        "label": "Servicio Kuntur ConfigMerger",
+        "scheme": "http",
+        "port": 8049,
+        "path": "/",
+        "notes": "Soporta GET /, POST /api/v1/preferences/merge y GET /api/v1/admin/status"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / y GET /api/v1/admin/status para observar el estado inicial antes de fusionar preferencias.",
+    "Envía a POST /api/v1/preferences/merge un objeto JSON anidado con claves especiales de prototipo (__proto__ o constructor.prototype) e inspecciona de nuevo GET /api/v1/admin/status.",
+    "Comprueba en el parche que FORBIDDEN_KEYS = {\"__proto__\", \"constructor\", \"prototype\"} se rechace con 400 en cualquier nivel de anidamiento y que los valores base usen copias inmutables con types.MappingProxyType."
+  ],
+  "remediation_summary": "Rechazar con 400 las claves reservadas (__proto__, constructor, prototype) en cualquier nivel de anidamiento de objetos y listas, y construir copias frescas por petición partiendo de valores por defecto inmutables con types.MappingProxyType."
+}

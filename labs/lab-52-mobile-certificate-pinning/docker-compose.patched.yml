@@ -1,0 +1,19 @@
+services:
+  app:
+    build:
+      context: ./src
+    container_name: pq-lab-52-app
+    environment:
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_52_mobile_certificate_pinning}}
+    volumes:
+      - ./patch/app.py:/app/app.py:ro
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8052:8000"
+    networks:
+      - pq-net-52
+    restart: unless-stopped
+
+networks:
+  pq-net-52:
+    name: pq-net-52
+    driver: bridge

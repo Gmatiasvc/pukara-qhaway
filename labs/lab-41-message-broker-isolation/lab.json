@@ -1,0 +1,38 @@
+{
+  "id": "lab-41-message-broker-isolation",
+  "number": "41",
+  "slug": "message-broker-isolation",
+  "title": "Aislamiento en Brókers de Mensajería",
+  "book": 2,
+  "chapter": "VIII",
+  "chapter_name": "Sistemas Distribuidos Asíncronos (Chaski)",
+  "module": "Aislamiento en Brókers de Mensajería",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": ["Python 3.12", "Multi-Tenant Broker", "HMAC-SHA256 Topic ACL"],
+  "default_flag": "PQ{pq_demo_41_message_broker_isolation}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Tópico privado events.tenant_b.payroll accesible vía GET /api/v1/broker/consume sin token de principal ni verificación de ACL por prefijo.",
+  "briefing": {
+    "client": "Chaski Broker",
+    "sector": "Bus de mensajería asíncrona multi-inquilino",
+    "context": "El simulador de bróker gestiona colas de eventos multi-inquilino (events.public.*, events.tenant_a.*, events.tenant_b.*) sin autenticar al principal ni aplicar aislamiento por prefijo de tópico.",
+    "objective": "Audita POST /api/v1/broker/publish y GET /api/v1/broker/consume para comprobar si el bróker exige token firmado de principal y restringe cada inquilino a sus prefijos autorizados.",
+    "credentials": "Ninguna en el servicio vulnerable. En el entorno endurecido se exige token HMAC-SHA256 emitido para el principal (ej. tenant_a).",
+    "scope": [
+      {
+        "label": "Simulador Chaski Broker",
+        "scheme": "http",
+        "port": 8041,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health, GET /api/v1/broker/topics, POST /api/v1/broker/publish y GET /api/v1/broker/consume?topic=..."
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / y GET /api/v1/broker/topics para listar los espacios de nombres públicos y privados activos.",
+    "Evalúa cómo responde GET /api/v1/broker/consume?topic=<conceptual_placeholder> sin autenticación ni verificación de prefijo.",
+    "Comprueba en el parche que el token HMAC-SHA256 identifique al principal y limite a tenant_a a events.tenant_a.* y events.public.*, devolviendo 403 fuera de alcance."
+  ],
+  "remediation_summary": "Autenticar cada operación con token HMAC-SHA256 de principal, validar sintaxis canónica del tópico y aplicar una matriz ACL estricta por prefijo (events.<principal>.* y events.public.*) rechazando con 403 cualquier acceso fuera de ámbito."
+}

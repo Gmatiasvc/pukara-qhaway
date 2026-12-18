@@ -1,0 +1,17 @@
+services:
+  kms:
+    build:
+      context: ./src
+    container_name: pq-lab-14-kms
+    volumes:
+      - ./patch/app.py:/app/app.py:ro
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8014:8000"
+    networks:
+      - pq-net-14
+    restart: unless-stopped
+
+networks:
+  pq-net-14:
+    name: pq-net-14
+    driver: bridge

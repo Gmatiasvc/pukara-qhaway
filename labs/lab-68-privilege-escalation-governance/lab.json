@@ -1,0 +1,43 @@
+{
+  "id": "lab-68-privilege-escalation-governance",
+  "number": "68",
+  "slug": "privilege-escalation-governance",
+  "title": "Gobierno de Elevación y Tareas Programadas",
+  "book": 3,
+  "chapter": "XIV",
+  "chapter_name": "Seguridad en el Núcleo Linux (Pukara)",
+  "module": "Gobierno de Elevación y Tareas Programadas",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": [
+    "Python 3.12",
+    "Sudoers Delegation Policy",
+    "Cron Path & Permissions",
+    "NOEXEC Enforcement"
+  ],
+  "default_flag": "PQ{pq_demo_68_privilege_escalation_governance}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Respuesta de POST /api/v1/sudoers/evaluate cuando el evaluador autoriza reglas con comodines, rutas relativas o archivos en directorios escribibles (0777).",
+  "briefing": {
+    "client": "Mayu PolicyEvaluator",
+    "sector": "Automatización operativa y gobierno de tareas programadas Linux",
+    "context": "El evaluador de políticas sudoers y tareas programadas autoriza invocaciones con comodines de argumentos (*), ejecutables sin ruta absoluta o guiones alojados en directorios con permisos permisivos (0777), sin exigir NOEXEC ni propiedad exclusiva de root.",
+    "objective": "Audita POST /api/v1/sudoers/evaluate para verificar si la plataforma impone coincidencia exacta de binarios absolutos sin comodines, atributo noexec, propietario root y permisos sin escritura para grupo u otros.",
+    "credentials": "Ninguna (simulador declarativo de reglas sudoers y cron).",
+    "scope": [
+      {
+        "label": "Mayu PolicyEvaluator API",
+        "scheme": "http",
+        "port": 8068,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health y POST /api/v1/sudoers/evaluate"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / y GET /health para observar los campos de regla evaluados (executable, args, noexec, owner, mode).",
+    "Envía una regla a POST /api/v1/sudoers/evaluate con comodines en args (*), ejecutable relativo o mode 0777 para revisar la autorización base.",
+    "Comprueba en el parche que solo se admitan rutas exactas de la lista blanca absoluta sin comodines, con noexec=True, owner=\"root\" y mode & 0o022 == 0."
+  ],
+  "remediation_summary": "Restringir la delegación a una lista blanca exacta de binarios con ruta absoluta sin comodines, exigir el atributo NOEXEC, verificar propiedad owner == \"root\" y comprobar permisos estrictos sin escritura de grupo ni de terceros (mode & 0o022 == 0)."
+}

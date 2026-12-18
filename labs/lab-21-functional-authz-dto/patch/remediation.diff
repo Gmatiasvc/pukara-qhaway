@@ -1,0 +1,129 @@
+--- src/app.py	2026-12-17 21:56:57.725938787 -0500
++++ patch/app.py	2026-12-17 21:56:58.725958002 -0500
+@@ -1,19 +1,18 @@
+-"""Chaski Workspace — escenario vulnerable a Mass Assignment en perfil y BFLA en export administrativo."""
++"""Chaski Workspace endurecido — DTO filtrado por lista blanca y verificación RBAC estricta."""
+ 
++import hmac
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ import json
+-import os
+ import secrets
+ import sqlite3
+ import threading
+ 
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_21_functional_authz_dto}")
+ DB_LOCK = threading.Lock()
+ DB = sqlite3.connect(":memory:", check_same_thread=False, isolation_level=None)
+ DB.row_factory = sqlite3.Row
+ 
+ SESSIONS: dict[str, str] = {}
+-PROFILE_COLUMNS = {"display_name", "locale", "role"}
++EDITABLE_PROFILE_FIELDS = frozenset({"display_name", "locale"})
+ 
+ 
+ def init_db(conn: sqlite3.Connection) -> None:
+@@ -40,7 +39,24 @@
+ init_db(DB)
+ 
+ 
+-class WorkspaceHandler(BaseHTTPRequestHandler):
++def filter_profile_patch_dto(payload: dict) -> dict[str, str]:
++    """Valida y proyecta estrictamente el DTO editable (display_name, locale)."""
++    extra = sorted(set(payload.keys()) - EDITABLE_PROFILE_FIELDS)
++    if extra:
++        raise ValueError(f"disallowed_dto_fields:{','.join(extra)}")
++    dto: dict[str, str] = {}
++    for field in EDITABLE_PROFILE_FIELDS:
++        if field in payload:
++            val = payload[field]
++            if not isinstance(val, str) or not val.strip() or len(val.strip()) > 80:
++                raise ValueError(f"invalid_field_value:{field}")
++            dto[field] = val.strip()
++    if not dto:
++        raise ValueError("empty_profile_dto")
++    return dto
++
++
++class PatchedWorkspaceHandler(BaseHTTPRequestHandler):
+     def log_message(self, format: str, *args) -> None:  # noqa: A002
+         return
+ 
+@@ -75,7 +91,7 @@
+ 
+     def do_GET(self) -> None:  # noqa: N802
+         if self.path == "/health":
+-            self._json(200, {"status": "ok", "authz_mode": "permissive-dto-no-rbac"})
++            self._json(200, {"status": "ok", "authz_mode": "strict-dto-and-rbac"})
+             return
+ 
+         if self.path == "/":
+@@ -100,14 +116,16 @@
+             if not user:
+                 self._json(401, {"error": "authentication_required"})
+                 return
+-            # Defecto BFLA: solo verifica sesión autenticada y omite comprobar role == "admin"
++            if user["role"] != "admin":
++                self._json(403, {"error": "admin_role_required"})
++                return
+             self._json(
+                 200,
+                 {
+                     "exported_by": user["username"],
+                     "effective_role": user["role"],
+                     "audit_bundle": "chaski-2026-q4",
+-                    "flag": FLAG,
++                    "status": "rbac-verified",
+                 },
+             )
+             return
+@@ -129,10 +147,10 @@
+                 "SELECT username, password, role FROM users WHERE username = ?",
+                 (username,),
+             ).fetchone()
+-        if not row or row["password"] != password:
++        if not row or not hmac.compare_digest(password.encode("utf-8"), row["password"].encode("utf-8")):
+             self._json(401, {"error": "invalid_credentials"})
+             return
+-        token = secrets.token_urlsafe(24)
++        token = secrets.token_urlsafe(32)
+         SESSIONS[token] = row["username"]
+         self._json(200, {"token": token, "username": row["username"], "role": row["role"]})
+ 
+@@ -148,17 +166,19 @@
+         if body is None:
+             self._json(400, {"error": "invalid_json"})
+             return
+-
+-        # Defecto Mass Assignment: aplica todas las claves del JSON incluyendo "role"
+-        updates = {k: str(v) for k, v in body.items() if k in PROFILE_COLUMNS}
+-        if not updates:
+-            self._json(400, {"error": "no_fields_provided"})
++        try:
++            dto = filter_profile_patch_dto(body)
++        except ValueError as exc:
++            self._json(400, {"error": str(exc)})
+             return
+ 
+-        assignments = ", ".join(f"{col} = ?" for col in updates)
+-        values = list(updates.values()) + [user["username"]]
+         with DB_LOCK:
+-            DB.execute(f"UPDATE users SET {assignments} WHERE username = ?", values)
++            DB.execute(
++                "UPDATE users "
++                "SET display_name = COALESCE(?, display_name), locale = COALESCE(?, locale) "
++                "WHERE username = ?",
++                (dto.get("display_name"), dto.get("locale"), user["username"]),
++            )
+             updated = DB.execute(
+                 "SELECT username, display_name, locale, role FROM users WHERE username = ?",
+                 (user["username"],),
+@@ -167,7 +187,7 @@
+ 
+ 
+ def main() -> None:
+-    ThreadingHTTPServer(("0.0.0.0", 8000), WorkspaceHandler).serve_forever()
++    ThreadingHTTPServer(("0.0.0.0", 8000), PatchedWorkspaceHandler).serve_forever()
+ 
+ 
+ if __name__ == "__main__":

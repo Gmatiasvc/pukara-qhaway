@@ -1,0 +1,24 @@
+--- a/src/web/assets/billing-client.js
++++ b/patch/billing-client.js
+@@ -1,2 +1,5 @@
+-const e="pq_demo_vite_billing_key_7a9c";export async function a(t){return fetch(`/api/internal/invoices/${t}`,{headers:{"X-Internal-Key":e}})}
+-//# sourceMappingURL=billing-client.js.map
++export async function fetchInvoices(accountId) {
++  return fetch(`/api/bff/accounts/${encodeURIComponent(accountId)}/invoices`, {
++    credentials: "include",
++  });
++}
+--- a/src/nginx.conf
++++ b/patch/nginx.conf
+@@ -16,6 +16,11 @@
+         root /usr/share/nginx/html;
+         index index.html;
+ 
++        location ~* \.map$ {
++            deny all;
++            return 404;
++        }
++
+         location / {
+             try_files $uri $uri/ =404;
+         }

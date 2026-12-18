@@ -1,0 +1,17 @@
+--- a/src/nginx-tls-transport.conf
++++ b/patch/nginx-tls-transport.conf
+@@ -4,5 +4,8 @@
+-    ssl_protocols TLSv1 TLSv1.1 TLSv1.2 TLSv1.3;
+-    ssl_ciphers "HIGH:MEDIUM:!aNULL:!MD5:RSA+AES128";
+-    # Defecto: omite Strict-Transport-Security (HSTS)
++    ssl_protocols TLSv1.3;
++    ssl_conf_command Ciphersuites TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256;
++    ssl_session_tickets off;
++    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload" always;
+--- a/src/app.py
++++ b/patch/app.py
+@@ -40,4 +38,4 @@
+-        if proto not in ALLOWED_LEGACY or cipher not in WEAK_CIPHERS:
++        if proto != "TLSv1.3" or cipher not in TLS13_SUITES:
++            self._json(403, {"error": "insecure_protocol_or_cipher_rejected"})
+             return

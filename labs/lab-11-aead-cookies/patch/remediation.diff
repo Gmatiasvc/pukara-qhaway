@@ -1,0 +1,16 @@
+--- a/src/app.py
++++ b/patch/app.py
+@@ -49,17 +78,20 @@
+         if self.path == "/api/v1/cart/init":
+-            token = b64u_encode(json.dumps({"user": "guest", "role": "customer"}).encode("utf-8"))
+-            self._json(200, {"cookie": token}, set_cookie=f"qori_prefs={token}; Path=/")
++            token = seal_cookie({"user": "guest", "role": "customer"})
++            self._json(200, {"sealed": True}, set_cookie=f"__Host-qori_prefs={token}; Path=/; HttpOnly; Secure; SameSite=Lax")
+             return
+         if self.path == "/api/v1/admin/discounts":
+-            claims = json.loads(b64u_decode(raw_val).decode("utf-8"))
+-            # Devuelve 400 ante relleno inválido (oráculo)
++            claims = unseal_cookie(raw_val) if raw_val else None
++            if not claims:
++                self._json(401, {"error": "invalid_session_cookie"})
++                return

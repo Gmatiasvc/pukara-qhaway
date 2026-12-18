@@ -1,0 +1,8 @@
+--- a/src/app.py
++++ b/patch/app.py
+@@ -21,4 +32,20 @@
+-def verify_chain_vulnerable(chain: list[dict]) -> bool:
+-    return all(int(cert.get("not_after", 0)) > now for cert in chain)
++def verify_chain_rfc5280(chain: list[dict], expected_san: str) -> tuple[bool, str]:
++    # Valida leaf is_ca==False, SAN, is_ca==True + keyCertSign en intermedios, firmas e issuer raíz anclado
++    ...

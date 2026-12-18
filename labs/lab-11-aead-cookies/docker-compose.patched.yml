@@ -1,0 +1,17 @@
+services:
+  cart:
+    build:
+      context: ./src
+    container_name: pq-lab-11-cart
+    volumes:
+      - ./patch/app.py:/app/app.py:ro
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8011:8000"
+    networks:
+      - pq-net-11
+    restart: unless-stopped
+
+networks:
+  pq-net-11:
+    name: pq-net-11
+    driver: bridge

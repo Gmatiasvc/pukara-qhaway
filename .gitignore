@@ -1,0 +1,14 @@
+# Runtime & local state
+portal/.state.json
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.DS_Store
+.agent/*
+.agents/*
+.gemini/*
+.impeccable/*
+agents.md
+DESIGN.md
+PRODUCT.md

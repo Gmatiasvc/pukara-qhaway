@@ -1,0 +1,43 @@
+{
+  "id": "lab-60-stack-memory-integrity",
+  "number": "60",
+  "slug": "stack-memory-integrity",
+  "title": "Integridad de la Pila en Memoria",
+  "book": 2,
+  "chapter": "XII",
+  "chapter_name": "Descubrimiento de Vulnerabilidades (K'uskikuy)",
+  "module": "Integridad de la Pila en Memoria",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": [
+    "Python 3.12",
+    "Stack Frame Model",
+    "Bounds Checking",
+    "Canary Integrity"
+  ],
+  "default_flag": "PQ{pq_demo_60_stack_memory_integrity}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Endpoint diagnóstico GET /api/v1/stack/diag cuando la escritura sin cotas en POST /api/v1/stack/write altera control_slot a un estado elevado.",
+  "briefing": {
+    "client": "Ukhupi FrameModel",
+    "sector": "Simulador educativo de integridad de marcos de pila en memoria",
+    "context": "El modelo de marco [buffer(16), canary, control_slot] copia entradas en POST /api/v1/stack/write sin comprobar longitud máxima ni validar la integridad del canary antes de consultar o transicionar estados.",
+    "objective": "Audita POST /api/v1/stack/write y GET /api/v1/stack/diag para comprobar si la copia acotada y la verificación del canary impiden alterar control_slot.",
+    "credentials": "Ninguna (simulador educativo puro en Python Ukhupi FrameModel).",
+    "scope": [
+      {
+        "label": "Ukhupi FrameModel API",
+        "scheme": "http",
+        "port": 8060,
+        "path": "/",
+        "notes": "Soporta GET /health, GET /, POST /api/v1/stack/write y GET /api/v1/stack/diag"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / y GET /api/v1/stack/diag para observar la distribución de ranuras [buffer(16), canary, control_slot].",
+    "Evalúa POST /api/v1/stack/write enviando {\"data\": \"<conceptual_placeholder>\"} dentro y fuera de la capacidad del búfer de 16 ranuras.",
+    "Verifica en el parche que len(data) <= 16 se valide antes de copiar, que cada instancia genere un canary aleatorio y que hmac.compare_digest aborte ante alteraciones (400/403)."
+  ],
+  "remediation_summary": "Aplicar verificación estricta de cota (len(data) <= 16) antes de escribir en el búfer de ranuras, generar un canary criptográfico único por instancia y comprobar su integridad mediante hmac.compare_digest antes de cualquier transición o lectura diagnóstica."
+}

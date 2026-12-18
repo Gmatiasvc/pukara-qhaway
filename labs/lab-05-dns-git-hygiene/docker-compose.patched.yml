@@ -1,0 +1,20 @@
+services:
+  dns-audit:
+    build:
+      context: ./src
+    container_name: pq-lab-05-dns-audit
+    environment:
+      - APP_MODE=patched
+    volumes:
+      - ./patch/infra/dns/named.conf:/etc/bind/named.conf:ro
+      - ./patch/infra/dns/db.pukara.local:/etc/bind/zones/db.pukara.local:ro
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8005:8000"
+    networks:
+      - pq-net-05
+    restart: unless-stopped
+
+networks:
+  pq-net-05:
+    name: pq-net-05
+    driver: bridge

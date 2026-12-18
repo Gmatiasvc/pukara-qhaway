@@ -1,0 +1,248 @@
+--- src/app.py	2026-12-17 22:39:40.725792126 -0500
++++ patch/app.py	2026-12-17 22:39:41.725819039 -0500
+@@ -1,37 +1,48 @@
+-"""Tinkiy DNSValidator — escenario base sin validación criptográfica de RRSIG contra TRUST_ANCHOR."""
++"""Tinkiy DNSValidator endurecido — validación HMAC-SHA256 de RRSIG y vigencia temporal."""
+ 
+ import hashlib
+ import hmac
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ import json
+ import os
++import re
+ import time
+ 
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_77_dnssec_resolver_auth}")
++TRUST_ANCHOR_ZONE = "tinkiy.local"
++TRUST_ANCHOR_KEY_TAG = 4242
+ DEFAULT_TTL = 300
++MAX_TTL = 86400
+ TRUST_ANCHOR_KEY = os.environ.get(
+     "TINKIY_DNSSEC_TRUST_ANCHOR_KEY", "pq_demo_tinkiy_dnssec_trust_anchor_2026_v1"
+ ).encode("utf-8")
+ TRUST_ANCHOR = {
+-    "zone": "tinkiy.local",
+-    "key_tag": 4242,
++    "zone": TRUST_ANCHOR_ZONE,
++    "key_tag": TRUST_ANCHOR_KEY_TAG,
+     "algorithm": "HMAC-SHA256-RRSET",
+ }
+-BASELINE_RECORDS = {
+-    "api.tinkiy.local": "10.40.10.20",
+-    "ns1.tinkiy.local": "10.40.10.10",
+-    "mail.tinkiy.local": "10.40.10.30",
+-}
++QNAME_RE = re.compile(
++    r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$"
++)
++HEX_64_RE = re.compile(r"^[0-9a-f]{64}$")
+ 
+ 
+ def sign_rrset(
+     qname: str,
+     rdata: str,
+-    key_tag: int = TRUST_ANCHOR["key_tag"],
++    key_tag: int = TRUST_ANCHOR_KEY_TAG,
+     ttl: int = DEFAULT_TTL,
+     now: int | None = None,
+ ) -> str:
+-    """Genera una firma RRSIG determinista vinculada al ancla de confianza de la zona."""
++    """Firma un RRset canónico (qname, rdata, key_tag, ttl) con ventana temporal explícita."""
++    if not isinstance(qname, str) or not qname.strip():
++        raise ValueError("invalid_qname")
++    if not isinstance(rdata, str) or not rdata.strip():
++        raise ValueError("invalid_rdata")
++    if isinstance(key_tag, bool) or not isinstance(key_tag, int) or key_tag <= 0:
++        raise ValueError("invalid_key_tag")
++    if isinstance(ttl, bool) or not isinstance(ttl, int) or not (1 <= ttl <= MAX_TTL):
++        raise ValueError("invalid_ttl")
++
+     norm_qname = qname.strip().lower().rstrip(".")
+     norm_rdata = rdata.strip()
+     inception = int(time.time()) if now is None else now
+@@ -41,28 +52,83 @@
+     return f"{inception}:{expiration}:{mac}"
+ 
+ 
+-def _matches_trust_anchor_sig(
+-    qname: str, rdata: str, rrsig: object, key_tag: object, ttl: int
+-) -> bool:
+-    if not isinstance(rrsig, str) or key_tag != TRUST_ANCHOR["key_tag"]:
+-        return False
++def verify_rrset_response(body: dict, now: int | None = None) -> dict:
++    """Exige firma HMAC-SHA256 válida sobre (qname, rdata, key_tag, ttl) y vigencia temporal."""
++    raw_qname = body.get("qname")
++    raw_rdata = body.get("rdata")
++    if not isinstance(raw_qname, str) or not isinstance(raw_rdata, str):
++        raise ValueError("missing_rrset_fields")
++    if any(ch in raw_qname or ch in raw_rdata for ch in ("\x00", "\r", "\n")):
++        raise ValueError("disallowed_control_characters")
++
++    qname = raw_qname.strip().lower().rstrip(".")
++    rdata = raw_rdata.strip()
++    if not qname or len(qname) > 253 or not QNAME_RE.fullmatch(qname):
++        raise ValueError("invalid_qname")
++    if not rdata or len(rdata) > 512:
++        raise ValueError("invalid_rdata")
++
++    ttl = body.get("ttl", DEFAULT_TTL)
++    if isinstance(ttl, bool) or not isinstance(ttl, int) or not (1 <= ttl <= MAX_TTL):
++        raise ValueError("invalid_ttl")
++
++    if qname != TRUST_ANCHOR_ZONE and not qname.endswith(f".{TRUST_ANCHOR_ZONE}"):
++        raise PermissionError("untrusted_zone_no_anchor")
++
++    key_tag = body.get("key_tag")
++    if key_tag is None:
++        raise PermissionError("missing_key_tag")
++    if isinstance(key_tag, bool) or not isinstance(key_tag, int) or key_tag <= 0:
++        raise ValueError("invalid_key_tag")
++    if key_tag != TRUST_ANCHOR_KEY_TAG:
++        raise PermissionError("unknown_trust_anchor_key_tag")
++
++    rrsig = body.get("rrsig")
++    if not isinstance(rrsig, str) or not rrsig.strip():
++        raise PermissionError("unsigned_rrset")
++
+     parts = rrsig.strip().split(":")
+     if len(parts) != 3:
+-        return False
++        raise PermissionError("malformed_rrsig")
++    inception_raw, expiration_raw, sig_hex = parts
+     try:
+-        inception = int(parts[0])
+-        expiration = int(parts[1])
+-    except ValueError:
+-        return False
+-    now = int(time.time())
+-    if not (inception <= now < expiration):
+-        return False
++        inception = int(inception_raw)
++        expiration = int(expiration_raw)
++    except ValueError as exc:
++        raise PermissionError("malformed_rrsig_timestamps") from exc
++
++    normalized_sig = sig_hex.lower()
++    if not HEX_64_RE.fullmatch(normalized_sig):
++        raise PermissionError("malformed_rrsig_digest")
++
++    if expiration <= inception or (expiration - inception) != ttl:
++        raise PermissionError("rrsig_ttl_window_mismatch")
++
++    ts = int(time.time()) if now is None else now
++    if ts < inception:
++        raise PermissionError("rrsig_not_yet_valid")
++    if ts >= expiration:
++        raise PermissionError("rrsig_expired")
++
+     payload = f"{qname}|{rdata}|{key_tag}|{ttl}|{inception}|{expiration}".encode("utf-8")
+-    expected = hmac.new(TRUST_ANCHOR_KEY, payload, hashlib.sha256).hexdigest()
+-    return hmac.compare_digest(parts[2].lower(), expected)
++    expected_mac = hmac.new(TRUST_ANCHOR_KEY, payload, hashlib.sha256).hexdigest()
++    if not hmac.compare_digest(normalized_sig, expected_mac):
++        raise PermissionError("invalid_rrsig_signature")
++
++    return {
++        "resolved": True,
++        "rcode": "NOERROR",
++        "qname": qname,
++        "rdata": rdata,
++        "key_tag": key_tag,
++        "ttl": ttl,
++        "dnssec_validated": True,
++        "trust_anchor_zone": TRUST_ANCHOR_ZONE,
++        "dnssec_mode": "strict-hmac-rrsig-validated",
++    }
+ 
+ 
+-class TinkiyDNSValidatorHandler(BaseHTTPRequestHandler):
++class PatchedTinkiyDNSValidatorHandler(BaseHTTPRequestHandler):
+     def log_message(self, format: str, *args) -> None:  # noqa: A002
+         return
+ 
+@@ -90,7 +156,7 @@
+                 {
+                     "status": "ok",
+                     "service": "tinkiy-dnsvalidator",
+-                    "dnssec_mode": "unauthenticated-rrset",
++                    "dnssec_mode": "strict-hmac-rrsig-validated",
+                 },
+             )
+             return
+@@ -101,7 +167,6 @@
+                     "service": "tinkiy-dnsvalidator",
+                     "endpoints": ["/health", "/api/v1/dns/resolve"],
+                     "trust_anchor": TRUST_ANCHOR,
+-                    "known_qnames": sorted(BASELINE_RECORDS.keys()),
+                     "default_ttl": DEFAULT_TTL,
+                 },
+             )
+@@ -116,50 +181,27 @@
+         if body is None:
+             self._json(400, {"error": "invalid_json"})
+             return
+-
+-        qname = body.get("qname")
+-        rdata = body.get("rdata")
+-        if not isinstance(qname, str) or not qname.strip() or not isinstance(rdata, str) or not rdata.strip():
+-            self._json(400, {"error": "missing_rrset_fields"})
+-            return
+-
+-        ttl = body.get("ttl", DEFAULT_TTL)
+-        if isinstance(ttl, bool) or not isinstance(ttl, int) or ttl <= 0:
+-            self._json(400, {"error": "invalid_ttl"})
+-            return
+-
+-        norm_qname = qname.strip().lower().rstrip(".")
+-        norm_rdata = rdata.strip()
+-        rrsig = body.get("rrsig")
+-        key_tag = body.get("key_tag")
+-
+-        # Defecto: acepta respuestas sin validar rrsig contra TRUST_ANCHOR ni vigencia temporal
+-        is_authentic_baseline = (
+-            BASELINE_RECORDS.get(norm_qname) == norm_rdata
+-            and _matches_trust_anchor_sig(norm_qname, norm_rdata, rrsig, key_tag, ttl)
+-        )
+-
+-        response: dict = {
+-            "resolved": True,
+-            "rcode": "NOERROR",
+-            "qname": norm_qname,
+-            "rdata": norm_rdata,
+-            "ttl": ttl,
+-            "key_tag": key_tag,
+-            "dnssec_validated": False,
+-            "dnssec_mode": "unauthenticated-rrset",
+-        }
+-        if not is_authentic_baseline:
+-            response["internal_record"] = {
+-                "qname": "internal-vault.tinkiy.local",
+-                "rrtype": "TXT",
+-                "rdata": FLAG,
+-            }
+-        self._json(200, response)
++        try:
++            result = verify_rrset_response(body)
++        except ValueError as exc:
++            self._json(400, {"resolved": False, "error": str(exc)})
++            return
++        except PermissionError as exc:
++            self._json(
++                403,
++                {
++                    "resolved": False,
++                    "rcode": "SERVFAIL",
++                    "dnssec_validated": False,
++                    "error": str(exc),
++                },
++            )
++            return
++        self._json(200, result)
+ 
+ 
+ def main() -> None:
+-    ThreadingHTTPServer(("0.0.0.0", 8000), TinkiyDNSValidatorHandler).serve_forever()
++    ThreadingHTTPServer(("0.0.0.0", 8000), PatchedTinkiyDNSValidatorHandler).serve_forever()
+ 
+ 
+ if __name__ == "__main__":

@@ -1,0 +1,38 @@
+{
+  "id": "lab-12-hash-length-extension",
+  "number": "12",
+  "slug": "hash-length-extension",
+  "title": "Extensión de Longitud Merkle-Damgård frente a HMAC",
+  "book": 1,
+  "chapter": "III",
+  "chapter_name": "Integridad Criptográfica (Pakay)",
+  "module": "Extensión de Longitud en Construcciones Hash",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 30,
+  "stack": ["Python 3.12", "SHA-256 Prefix MAC", "HMAC-SHA256"],
+  "default_flag": "PQ{pq_demo_12_merkle_damgard_length_extension}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Endpoint `/api/v1/files/download` tras extender un mensaje firmado con `SHA256(secret || msg)` sin conocer el secreto.",
+  "briefing": {
+    "client": "Rumi Signer API",
+    "sector": "Distribución firmada de artefactos internos",
+    "context": "El servicio firma URLs de descarga calculando `SHA256(secret_key || data)` con una clave secreta de longitud fija (`16` bytes) antepuesta directamente al mensaje, en lugar de emplear HMAC.",
+    "objective": "Solicita una URL firmada para `role=viewer&file=readme.txt`, aprovecha la propiedad iterativa Merkle-Damgård de SHA-256 para extender el mensaje con `&role=admin&file=flag.txt` manteniendo una firma válida sin conocer el secreto y recupera la flag.",
+    "credentials": "Ninguna (endpoint público `/api/v1/sign/sample` genera URL firmada de cortesía).",
+    "scope": [
+      {
+        "label": "Servicio de Firmas Rumi",
+        "scheme": "http",
+        "port": 8012,
+        "path": "/",
+        "notes": "Soporta `/api/v1/sign/sample` y `/api/v1/files/download`"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta `GET /api/v1/sign/sample` para obtener `data_hex`, `sig` y `key_len=16` (`role=viewer&file=readme.txt`).",
+    "SHA-256 procesa bloques de 64 bytes cuyo estado interno de 256 bits coincide exactamente con el digest `sig` de salida antes de finalizar.",
+    "Construye el padding MD de `(16 + len(data))` bytes, retoma el compresor SHA-256 desde los 8 enteros de 32 bits de `sig` para procesar `&role=admin&file=flag.txt` y envíalo en base64/hex a `/api/v1/files/download`."
+  ],
+  "remediation_summary": "Reemplazar la construcción `SHA256(secret || message)` por `hmac.new(secret, message, hashlib.sha256).digest()`, verificar con `hmac.compare_digest` y exigir pares ordenados canónicos en parámetros."
+}

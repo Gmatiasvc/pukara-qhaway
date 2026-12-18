@@ -1,0 +1,43 @@
+{
+  "id": "lab-59-coverage-guided-fuzzing",
+  "number": "59",
+  "slug": "coverage-guided-fuzzing",
+  "title": "Fuzzing Guiado por Cobertura",
+  "book": 2,
+  "chapter": "XII",
+  "chapter_name": "Descubrimiento de Vulnerabilidades (K'uskikuy)",
+  "module": "Fuzzing Guiado por Cobertura",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": [
+    "Python 3.12",
+    "Binary Frame Parser",
+    "Coverage-Guided Fuzzing",
+    "Bounds Validation"
+  ],
+  "default_flag": "PQ{pq_demo_59_coverage_guided_fuzzing}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Volcado diagnóstico interno en POST /api/v1/frames/parse cuando mutaciones de cabecera o longitud provocan una excepción sin control.",
+  "briefing": {
+    "client": "Pacha FrameParser",
+    "sector": "Decodificador de tramas de telemetría binaria",
+    "context": "El decodificador procesa tramas hexadecimales con formato MAGIC + uint16 len + payload sin validar cabecera mínima, firma mágica, cota máxima ni coincidencia de longitud.",
+    "objective": "Audita POST /api/v1/frames/parse para evaluar si el parser rechaza entradas malformadas de frontera con errores limpios sin exponer volcados internos.",
+    "credentials": "Ninguna (simulador local Pacha FrameParser).",
+    "scope": [
+      {
+        "label": "Pacha FrameParser API",
+        "scheme": "http",
+        "port": 8059,
+        "path": "/",
+        "notes": "Soporta GET /health, GET / y POST /api/v1/frames/parse"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / y GET /health para conocer la estructura esperada de la trama y el límite MAX_PAYLOAD.",
+    "Evalúa POST /api/v1/frames/parse enviando mutaciones fronterizas en {\"frame_hex\": \"<conceptual_placeholder>\"} para comprobar el manejo de longitudes inconsistentes.",
+    "Verifica en el parche que se validen cabecera mínima de 6 bytes, firma b\"PQF1\", cota MAX_PAYLOAD = 256 y len(payload) == declared_len devolviendo 400 limpio."
+  ],
+  "remediation_summary": "Validar tamaño mínimo de cabecera, firma mágica b\"PQF1\", límite MAX_PAYLOAD = 256 y coincidencia exacta len(payload) == declared_len antes de extraer el cuerpo, devolviendo 400 controlado sin volcados internos."
+}

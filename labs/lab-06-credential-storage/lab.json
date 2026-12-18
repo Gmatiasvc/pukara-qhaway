@@ -1,0 +1,38 @@
+{
+  "id": "lab-06-credential-storage",
+  "number": "06",
+  "slug": "credential-storage",
+  "title": "Almacenamiento Seguro de Credenciales y Salting",
+  "book": 1,
+  "chapter": "II",
+  "chapter_name": "Autenticación Criptográfica (Rikch'ay)",
+  "module": "Almacenamiento Seguro de Credenciales",
+  "difficulty": "Básico",
+  "estimated_minutes": 25,
+  "stack": ["Python 3.12", "SQLite 3", "SHA-256 vs scrypt"],
+  "default_flag": "PQ{pq_demo_06_unsalted_hash_collision_risk}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Endpoint `/api/v1/audit/secret` accesible tras autenticar como `svc_audit` usando el defecto de hashes idénticos sin sal.",
+  "briefing": {
+    "client": "Pachakamaq HR Portal",
+    "sector": "Gestión de personal y nómina interna",
+    "context": "El servicio de autenticación almacena hashes SHA-256 directos sin sal única por usuario. Durante una revisión de diagnóstico quedó expuesto un listado de huellas resumidas en `/api/v1/auth/export-audit`.",
+    "objective": "Analiza el volcado de huellas para detectar colisiones deterministas entre cuentas sin sal, deduce la contraseña compartida por `svc_audit` usando tu cuenta estándar de pruebas y accede al recurso protegido para capturar la flag.",
+    "credentials": "Cuenta estándar de pruebas: `analista` / `pq_demo_welcome_2026`.",
+    "scope": [
+      {
+        "label": "API de Autenticación Pachakamaq",
+        "scheme": "http",
+        "port": 8006,
+        "path": "/",
+        "notes": "Soporta `/api/v1/auth/login`, `/api/v1/auth/export-audit` y `/api/v1/audit/secret`"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta `GET /api/v1/auth/export-audit` y compara el `password_hash` de `analista` con el de `svc_audit`.",
+    "Como ambos usan exactamente el mismo digest SHA-256 sin sal, comparten exactamente la misma contraseña de entrada.",
+    "Envía un POST a `/api/v1/auth/login` con `username: \"svc_audit\"` y `password: \"pq_demo_welcome_2026\"`, luego consulta `/api/v1/audit/secret` con el token retornado."
+  ],
+  "remediation_summary": "Sustituir SHA-256 directo por `hashlib.scrypt` (con sal aleatoria única de 16 bytes por usuario en formato autodescriptivo), verificación con `hmac.compare_digest` y eliminación completa de cualquier ruta de exportación de hashes."
+}

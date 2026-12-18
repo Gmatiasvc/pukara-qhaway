@@ -1,0 +1,17 @@
+services:
+  crypto:
+    build:
+      context: ./src
+    container_name: pq-lab-13-crypto
+    environment:
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_13_reused_counter_nonce_xor}}
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8013:8000"
+    networks:
+      - pq-net-13
+    restart: unless-stopped
+
+networks:
+  pq-net-13:
+    name: pq-net-13
+    driver: bridge

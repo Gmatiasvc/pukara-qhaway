@@ -1,0 +1,124 @@
+--- src/app.py	2026-12-17 22:32:42.725343903 -0500
++++ patch/app.py	2026-12-17 22:32:43.725377427 -0500
+@@ -1,17 +1,29 @@
+-"""Kuntur BufferSizer — escenario base con aritmética de 32 bits sin verificación."""
++"""Kuntur BufferSizer endurecido — validación estricta de enteros positivos sin desbordamiento."""
+ 
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ import json
+-import os
+ import threading
+ 
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_65_checked_integer_sizing}")
++MAX_BUFFER_BYTES = 16 * 1024 * 1024
+ 
+ BUFFER_LOCK = threading.Lock()
+ ALLOCATIONS: list[dict] = []
+ 
+ 
+-class BufferSizerHandler(BaseHTTPRequestHandler):
++def validate_checked_size(count: object, item_size: object) -> int:
++    """Valida enteros positivos estrictos y multiplicación segura sobre enteros arbitrarios."""
++    if isinstance(count, bool) or not isinstance(count, int):
++        raise ValueError("invalid_integer_parameter")
++    if isinstance(item_size, bool) or not isinstance(item_size, int):
++        raise ValueError("invalid_integer_parameter")
++    if count <= 0 or item_size <= 0:
++        raise ValueError("non_positive_dimension")
++    if not (item_size > 0 and count <= MAX_BUFFER_BYTES // item_size):
++        raise ValueError("buffer_size_exceeds_limit")
++    return count * item_size
++
++
++class PatchedBufferSizerHandler(BaseHTTPRequestHandler):
+     def log_message(self, format: str, *args) -> None:  # noqa: A002
+         return
+ 
+@@ -39,7 +51,7 @@
+                 {
+                     "status": "ok",
+                     "service": "kuntur-buffersizer",
+-                    "arithmetic_mode": "unchecked-uint32-wrap",
++                    "arithmetic_mode": "checked-arbitrary-int-sizing",
+                 },
+             )
+             return
+@@ -53,24 +65,23 @@
+                         "/api/v1/buffer/allocate",
+                         "/api/v1/buffer/status",
+                     ],
+-                    "word_width_bits": 32,
++                    "max_buffer_bytes": MAX_BUFFER_BYTES,
+                 },
+             )
+             return
+         if self.path == "/api/v1/buffer/status":
+             with BUFFER_LOCK:
+                 items = list(ALLOCATIONS)
+-                inconsistent = any(not entry["consistent"] for entry in items)
+-            payload = {
+-                "service": "kuntur-buffersizer",
+-                "allocation_count": len(items),
+-                "allocations": items,
+-                "integrity_state": "heap_sizing_mismatch" if inconsistent else "consistent",
+-            }
+-            # Defecto: cuando existe un dimensionamiento truncado inconsistente, expone el marcador de diagnóstico
+-            if inconsistent:
+-                payload["diagnostic_trailer"] = FLAG
+-            self._json(200, payload)
++            self._json(
++                200,
++                {
++                    "service": "kuntur-buffersizer",
++                    "max_buffer_bytes": MAX_BUFFER_BYTES,
++                    "allocation_count": len(items),
++                    "allocations": items,
++                    "integrity_state": "consistent",
++                },
++            )
+             return
+         self._json(404, {"error": "not_found"})
+ 
+@@ -85,22 +96,25 @@
+ 
+         count = body.get("count")
+         item_size = body.get("item_size")
+-        if not isinstance(count, int) or not isinstance(item_size, int) or count <= 0 or item_size <= 0:
+-            self._json(400, {"error": "invalid_dimensions"})
++        try:
++            alloc_size = validate_checked_size(count, item_size)
++        except ValueError as exc:
++            self._json(
++                400,
++                {
++                    "error": str(exc),
++                    "max_buffer_bytes": MAX_BUFFER_BYTES,
++                },
++            )
+             return
+ 
+-        # Defecto: emula truncamiento a 32 bits sin comprobar desbordamiento antes de reservar
+-        requested_bytes = count * item_size
+-        alloc_size = (count * item_size) & 0xFFFFFFFF
+-        consistent = alloc_size == requested_bytes
+-
+         with BUFFER_LOCK:
+             entry = {
+                 "buffer_id": f"buf-{len(ALLOCATIONS) + 1:03d}",
+                 "count": count,
+                 "item_size": item_size,
+                 "alloc_size": alloc_size,
+-                "consistent": consistent,
++                "consistent": True,
+             }
+             ALLOCATIONS.append(entry)
+ 
+@@ -108,7 +122,7 @@
+ 
+ 
+ def main() -> None:
+-    ThreadingHTTPServer(("0.0.0.0", 8000), BufferSizerHandler).serve_forever()
++    ThreadingHTTPServer(("0.0.0.0", 8000), PatchedBufferSizerHandler).serve_forever()
+ 
+ 
+ if __name__ == "__main__":

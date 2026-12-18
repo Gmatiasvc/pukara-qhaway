@@ -1,0 +1,299 @@
+--- src/app.py	2026-12-17 22:03:46.725808959 -0500
++++ patch/app.py	2026-12-17 22:03:47.725828224 -0500
+@@ -1,12 +1,16 @@
+-"""Pukara EdgeProxy — escenario vulnerable por desincronización CL.TE entre borde y backend."""
++"""Pukara EdgeProxy endurecido — validación estricta RFC 9112 y consistencia de enmarcado."""
+ 
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ import json
+-import os
+ import posixpath
++import re
+ from urllib.parse import urlsplit
+ 
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_40_http_framing_consistency}")
++HEADER_NAME_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
++
++
++class FramingError(ValueError):
++    """Violación gramatical RFC 9112 de enmarcado HTTP/1.1."""
+ 
+ 
+ def normalize_target_path(target: str) -> str:
+@@ -15,7 +19,7 @@
+     return norm if norm.startswith("/") else f"/{norm}"
+ 
+ 
+-def split_http_head(raw_bytes: bytes) -> tuple[str, str, str, list[tuple[str, str]], bytes, bytes]:
++def split_http_head(raw_bytes: bytes) -> tuple[str, str, str, list[tuple[str, str]], bytes]:
+     crlf_idx = raw_bytes.find(b"\r\n\r\n")
+     lf_idx = raw_bytes.find(b"\n\n")
+     if crlf_idx != -1 and (lf_idx == -1 or crlf_idx < lf_idx):
+@@ -23,45 +27,77 @@
+     elif lf_idx != -1:
+         sep_idx, sep_len = lf_idx, 2
+     else:
+-        raise ValueError("missing_header_terminator")
++        raise FramingError("missing_header_terminator")
+ 
+     head_bytes = raw_bytes[:sep_idx]
+     rest_bytes = raw_bytes[sep_idx + sep_len :]
+     lines = head_bytes.decode("utf-8", errors="replace").splitlines()
+     if not lines:
+-        raise ValueError("empty_request_line")
++        raise FramingError("empty_request_line")
+     parts = lines[0].strip().split()
+     if len(parts) != 3 or not parts[2].startswith("HTTP/"):
+-        raise ValueError("malformed_request_line")
++        raise FramingError("malformed_request_line")
+ 
+     headers: list[tuple[str, str]] = []
+     for line in lines[1:]:
+         if ":" not in line:
+-            raise ValueError("malformed_header_line")
++            raise FramingError("malformed_header_line")
+         name, val = line.split(":", 1)
++        if not HEADER_NAME_RE.fullmatch(name):
++            raise FramingError("invalid_header_name")
+         headers.append((name, val))
+-    head_with_sep = raw_bytes[: sep_idx + sep_len]
+-    return parts[0].upper(), parts[1], parts[2], headers, head_with_sep, rest_bytes
++    return parts[0].upper(), parts[1], parts[2], headers, rest_bytes
++
++
++def validate_framing_headers(headers: list[tuple[str, str]]) -> tuple[str, int | None]:
++    """Valida reglas RFC 9112: prohíbe CL+TE simultáneos y CL duplicados inconsistentes."""
++    cl_values: list[int] = []
++    te_values: list[str] = []
++
++    for raw_name, raw_val in headers:
++        name = raw_name.lower()
++        val = raw_val.strip()
++        if name == "content-length":
++            if not val.isascii() or not val.isdigit():
++                raise FramingError("invalid_content_length")
++            cl_values.append(int(val))
++        elif name == "transfer-encoding":
++            te_values.append(val.lower())
++
++    if cl_values and te_values:
++        raise FramingError("ambiguous_framing_cl_and_te")
++    if len(set(cl_values)) > 1:
++        raise FramingError("conflicting_duplicate_content_length")
++    if te_values and te_values != ["chunked"]:
++        raise FramingError("unsupported_or_obfuscated_transfer_encoding")
++
++    if te_values:
++        return "chunked", None
++    if cl_values:
++        return "content-length", cl_values[0]
++    return "none", None
+ 
+ 
+ def consume_chunked_body(buf: bytes) -> tuple[bytes, bytes]:
+-    """Decodifica un cuerpo chunked HTTP/1.1 retornando (cuerpo, bytes_restantes)."""
+     pos = 0
+     decoded = bytearray()
+     total = len(buf)
+     while True:
+         nl_idx = buf.find(b"\n", pos)
+         if nl_idx == -1:
+-            raise ValueError("incomplete_chunk_header")
++            raise FramingError("incomplete_chunk_header")
+         line = buf[pos:nl_idx]
+         if line.endswith(b"\r"):
+             line = line[:-1]
+         size_token = line.split(b";", 1)[0].strip()
+         if not size_token:
+-            raise ValueError("empty_chunk_size")
+-        chunk_size = int(size_token, 16)
++            raise FramingError("empty_chunk_size")
++        try:
++            chunk_size = int(size_token, 16)
++        except ValueError as exc:
++            raise FramingError("invalid_chunk_size") from exc
+         if chunk_size < 0:
+-            raise ValueError("negative_chunk_size")
++            raise FramingError("negative_chunk_size")
+         pos = nl_idx + 1
+         if chunk_size == 0:
+             if buf[pos : pos + 2] == b"\r\n":
+@@ -69,10 +105,10 @@
+             elif buf[pos : pos + 1] == b"\n":
+                 pos += 1
+             else:
+-                raise ValueError("missing_chunk_terminator")
++                raise FramingError("missing_chunk_terminator")
+             return bytes(decoded), buf[pos:]
+         if pos + chunk_size > total:
+-            raise ValueError("truncated_chunk_data")
++            raise FramingError("truncated_chunk_data")
+         decoded.extend(buf[pos : pos + chunk_size])
+         pos += chunk_size
+         if buf[pos : pos + 2] == b"\r\n":
+@@ -80,84 +116,59 @@
+         elif buf[pos : pos + 1] == b"\n":
+             pos += 1
+         else:
+-            raise ValueError("missing_chunk_data_crlf")
++            raise FramingError("missing_chunk_data_crlf")
+ 
+ 
+-def edge_forward_bytes(raw_bytes: bytes) -> tuple[str, bytes]:
+-    """Parser de borde vulnerable: prioriza Content-Length y tolera encabezados CL+TE."""
+-    _, target, _, headers, head_with_sep, rest_bytes = split_http_head(raw_bytes)
+-    if normalize_target_path(target).startswith("/internal"):
+-        raise PermissionError("edge_acl_denied")
+-
+-    cl_vals = [v.strip() for k, v in headers if k.strip().lower() == "content-length"]
+-    te_vals = [v.strip().lower() for k, v in headers if k.strip().lower() == "transfer-encoding"]
++def forward_strict_http(raw_bytes: bytes) -> dict:
++    """Normaliza un único mensaje HTTP con frontera idéntica en borde y backend."""
++    method, target, _, headers, rest_bytes = split_http_head(raw_bytes)
++    framing_mode, cl = validate_framing_headers(headers)
++
++    if framing_mode == "content-length":
++        assert cl is not None
++        if len(rest_bytes) != cl:
++            raise FramingError("body_length_mismatch")
++        body_bytes = rest_bytes
++    elif framing_mode == "chunked":
++        body_bytes, trailing = consume_chunked_body(rest_bytes)
++        if trailing:
++            raise FramingError("trailing_data_after_chunked_body")
++    else:
++        if rest_bytes:
++            raise FramingError("unexpected_body_without_framing_header")
++        body_bytes = b""
+ 
+-    # Defecto: calcula fronteras por Content-Length aunque coexista Transfer-Encoding
+-    if cl_vals:
+-        cl = int(cl_vals[0])
+-        if cl < 0 or cl > len(rest_bytes):
+-            raise ValueError("incomplete_body_for_content_length")
+-        return "content-length", head_with_sep + rest_bytes[:cl]
+-
+-    if any("chunked" in v for v in te_vals):
+-        _, trailing = consume_chunked_body(rest_bytes)
+-        consumed = len(rest_bytes) - len(trailing)
+-        return "chunked", head_with_sep + rest_bytes[:consumed]
+-
+-    return "none", head_with_sep
+-
+-
+-def backend_process_stream(stream: bytes) -> list[dict]:
+-    """Parser de backend vulnerable: prioriza Transfer-Encoding: chunked sobre Content-Length."""
+-    responses: list[dict] = []
+-    remaining = stream
+-    for _ in range(5):
+-        if not remaining.strip():
+-            break
+-        method, target, _, headers, _, rest_bytes = split_http_head(remaining)
+-        cl_vals = [v.strip() for k, v in headers if k.strip().lower() == "content-length"]
+-        te_vals = [v.strip().lower() for k, v in headers if k.strip().lower() == "transfer-encoding"]
+-
+-        if any("chunked" in v for v in te_vals):
+-            body_bytes, remaining = consume_chunked_body(rest_bytes)
+-            backend_framing = "chunked"
+-        elif cl_vals:
+-            cl = int(cl_vals[0])
+-            if cl < 0 or cl > len(rest_bytes):
+-                raise ValueError("incomplete_backend_body")
+-            body_bytes, remaining = rest_bytes[:cl], rest_bytes[cl:]
+-            backend_framing = "content-length"
+-        else:
+-            body_bytes, remaining = b"", rest_bytes
+-            backend_framing = "none"
++    norm_path = normalize_target_path(target)
++    if norm_path.startswith("/internal"):
++        raise PermissionError("edge_acl_denied")
+ 
+-        norm_path = normalize_target_path(target)
+-        if norm_path == "/api/v1/public/ping":
+-            status, resp_body = 200, {
+-                "pong": True,
+-                "service": "pukara-backend",
+-                "body_length": len(body_bytes),
+-            }
+-        elif norm_path == "/api/v1/public/status":
+-            status, resp_body = 200, {"status": "healthy"}
+-        elif norm_path == "/internal/audit":
+-            status, resp_body = 200, {"audit_panel": "restricted-internal", "flag": FLAG}
+-        else:
+-            status, resp_body = 404, {"error": "backend_not_found"}
++    if norm_path == "/api/v1/public/ping":
++        status, resp_body = 200, {
++            "pong": True,
++            "service": "pukara-backend",
++            "body_length": len(body_bytes),
++        }
++    elif norm_path == "/api/v1/public/status":
++        status, resp_body = 200, {"status": "healthy"}
++    else:
++        status, resp_body = 404, {"error": "backend_not_found"}
+ 
+-        responses.append(
++    return {
++        "edge_framing": framing_mode,
++        "requests_processed": 1,
++        "backend_responses": [
+             {
+                 "method": method,
+                 "target": target,
+-                "backend_framing": backend_framing,
++                "backend_framing": framing_mode,
+                 "status": status,
+                 "response": resp_body,
+             }
+-        )
+-    return responses
++        ],
++    }
+ 
+ 
+-class EdgeProxyHandler(BaseHTTPRequestHandler):
++class PatchedEdgeProxyHandler(BaseHTTPRequestHandler):
+     def log_message(self, format: str, *args) -> None:  # noqa: A002
+         return
+ 
+@@ -180,7 +191,7 @@
+ 
+     def do_GET(self) -> None:  # noqa: N802
+         if self.path == "/health":
+-            self._json(200, {"status": "ok", "service": "pukara-edgeproxy", "framing_policy": "permissive-cl-vs-te"})
++            self._json(200, {"status": "ok", "service": "pukara-edgeproxy", "framing_policy": "rfc9112-strict"})
+             return
+         if self.path == "/":
+             self._json(
+@@ -212,27 +223,19 @@
+             return
+ 
+         try:
+-            edge_mode, forwarded = edge_forward_bytes(raw_request.encode("utf-8"))
+-            responses = backend_process_stream(forwarded)
++            result = forward_strict_http(raw_request.encode("utf-8"))
+         except PermissionError as exc:
+             self._json(403, {"error": str(exc)})
+             return
+-        except ValueError as exc:
++        except FramingError as exc:
+             self._json(400, {"error": str(exc)})
+             return
+ 
+-        self._json(
+-            200,
+-            {
+-                "edge_framing": edge_mode,
+-                "requests_processed": len(responses),
+-                "backend_responses": responses,
+-            },
+-        )
++        self._json(200, result)
+ 
+ 
+ def main() -> None:
+-    ThreadingHTTPServer(("0.0.0.0", 8000), EdgeProxyHandler).serve_forever()
++    ThreadingHTTPServer(("0.0.0.0", 8000), PatchedEdgeProxyHandler).serve_forever()
+ 
+ 
+ if __name__ == "__main__":

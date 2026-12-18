@@ -1,0 +1,26 @@
+--- a/src/app.py
++++ b/patch/app.py
+@@ -66,18 +66,22 @@
+     def do_GET(self) -> None:
+-        if self.path == "/openapi.json":
+-            self._json(200, OPENAPI_SPEC)
+-            return
+-        if self.path in ("/", "/docs"):
++        if self.path in ("/openapi.json", "/docs", "/redoc"):
++            if not is_dev:
++                self._json(404, {"detail": "No encontrado"})
++                return
+             ...
+         m = re.fullmatch(r"/api/v1/users/(\d+)", self.path)
+         if m:
+-            row = DB.execute("SELECT * FROM users WHERE id = ?", (int(m.group(1)),)).fetchone()
++            row = db.execute(
++                "SELECT id, username, display_name FROM users WHERE id = ?",
++                (int(m.group(1)),),
++            ).fetchone()
+             if not row:
+                 self._json(404, {"detail": "Usuario no encontrado"})
+                 return
+-            self._json(200, dict(row))
++            self._json(200, to_public_dto(row))
+             return

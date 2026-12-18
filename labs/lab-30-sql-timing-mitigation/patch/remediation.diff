@@ -1,0 +1,188 @@
+--- src/app.py	2026-12-17 22:14:23.726091002 -0500
++++ patch/app.py	2026-12-17 22:14:24.726110295 -0500
+@@ -1,34 +1,46 @@
+-"""Suyay Audit — escenario vulnerable a canales laterales temporales en SQLite."""
++"""Suyay Audit endurecido — sin UDF de pausa, consulta parametrizada y cuota de opcodes VM."""
+ 
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ import json
+-import os
++import re
+ import sqlite3
+ import threading
+-import time
+ from urllib.parse import parse_qs, urlsplit
+ 
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_30_sql_timing_mitigation}")
++REF_RE = re.compile(r"^[A-Z0-9-]{3,24}$")
++MAX_VM_OPCODES = 250
++VM_PROGRESS_STEP = 1
+ 
+ DB_LOCK = threading.Lock()
+ DB = sqlite3.connect(":memory:", check_same_thread=False, isolation_level=None)
+ DB.row_factory = sqlite3.Row
+ 
+ 
+-def compute_weight(n: object) -> int:
+-    """Función personalizada SQLite que aplica una pausa sintética acotada."""
+-    try:
+-        delay_ms = max(0, min(int(n), 40))
+-    except (TypeError, ValueError):
+-        delay_ms = 0
+-    time.sleep(delay_ms / 1000.0)
+-    return delay_ms
++class QueryOpcodeLimiter:
++    """Controlador de progreso que interrumpe consultas si superan el límite de opcodes VM."""
++
++    def __init__(self, max_opcodes: int = MAX_VM_OPCODES, step: int = VM_PROGRESS_STEP) -> None:
++        self.max_opcodes = max_opcodes
++        self.step = step
++        self.executed_opcodes = 0
++
++    def reset(self, max_opcodes: int | None = None) -> None:
++        if max_opcodes is not None:
++            self.max_opcodes = max_opcodes
++        self.executed_opcodes = 0
++
++    def __call__(self) -> int:
++        self.executed_opcodes += self.step
++        return 1 if self.executed_opcodes > self.max_opcodes else 0
++
++
++LIMITER = QueryOpcodeLimiter()
+ 
+ 
+ def init_db(conn: sqlite3.Connection) -> None:
+-    """Inicializa la tabla audit_records y registra COMPUTE_WEIGHT(n)."""
++    """Inicializa audit_records sin funciones de pausa e instala el progress handler."""
+     with DB_LOCK:
+-        conn.create_function("COMPUTE_WEIGHT", 1, compute_weight)
++        conn.set_progress_handler(None, 0)
+         conn.execute(
+             """
+             CREATE TABLE IF NOT EXISTS audit_records (
+@@ -42,15 +54,51 @@
+         rows = [
+             ("AUD-100", "quarterly-review", "Revisión trimestral de controles internos."),
+             ("AUD-200", "access-baseline", "Línea base de accesos aprobada."),
+-            ("AUD-999", "sealed-vault", FLAG),
++            ("AUD-999", "sealed-vault", "Registro sellado de auditoría."),
+         ]
+         conn.executemany("INSERT INTO audit_records (ref, label, note) VALUES (?, ?, ?)", rows)
++        conn.set_progress_handler(LIMITER, VM_PROGRESS_STEP)
+ 
+ 
+ init_db(DB)
+ 
+ 
+-class SuyayAuditHandler(BaseHTTPRequestHandler):
++def validate_ref(raw_ref: object) -> str:
++    """Valida que ref cumpla estrictamente con ^[A-Z0-9-]{3,24}$."""
++    if not isinstance(raw_ref, str) or not REF_RE.fullmatch(raw_ref):
++        raise ValueError("invalid_ref")
++    return raw_ref
++
++
++def lookup_record_bounded(
++    raw_ref: object,
++    conn: sqlite3.Connection = DB,
++    limiter: QueryOpcodeLimiter = LIMITER,
++) -> dict:
++    """Ejecuta búsqueda parametrizada bajo presupuesto estricto de opcodes VM sin telemetría temporal."""
++    ref = validate_ref(raw_ref)
++    with DB_LOCK:
++        limiter.reset()
++        conn.set_progress_handler(limiter, limiter.step)
++        row = conn.execute(
++            "SELECT ref, label FROM audit_records WHERE ref = ?",
++            (ref,),
++        ).fetchone()
++
++    if row is not None:
++        return {
++            "found": True,
++            "record": {"ref": row["ref"], "label": row["label"]},
++            "policy": "parameterized-opcode-bounded",
++        }
++    return {
++        "found": False,
++        "record": None,
++        "policy": "parameterized-opcode-bounded",
++    }
++
++
++class PatchedSuyayAuditHandler(BaseHTTPRequestHandler):
+     def log_message(self, format: str, *args) -> None:  # noqa: A002
+         return
+ 
+@@ -65,7 +113,7 @@
+     def do_GET(self) -> None:  # noqa: N802
+         parsed = urlsplit(self.path)
+         if parsed.path == "/health":
+-            self._json(200, {"status": "ok", "service": "suyay-audit", "timing_mode": "unparameterized-with-compute-weight"})
++            self._json(200, {"status": "ok", "service": "suyay-audit", "timing_mode": "parameterized-opcode-bounded"})
+             return
+ 
+         if parsed.path == "/":
+@@ -74,7 +122,9 @@
+                 {
+                     "service": "suyay-audit",
+                     "endpoints": ["/health", "/api/v1/records/lookup?ref=..."],
+-                    "sample_refs": ["AUD-100", "AUD-200"],
++                    "ref_pattern": REF_RE.pattern,
++                    "max_vm_opcodes": MAX_VM_OPCODES,
++                    "policy": "parameterized-opcode-bounded",
+                 },
+             )
+             return
+@@ -82,40 +132,25 @@
+         if parsed.path == "/api/v1/records/lookup":
+             qs = parse_qs(parsed.query, keep_blank_values=True)
+             ref_values = qs.get("ref")
+-            if not ref_values or not ref_values[0]:
+-                self._json(400, {"error": "missing_ref"})
++            if not ref_values or len(ref_values) != 1:
++                self._json(400, {"error": "invalid_ref"})
+                 return
+-
+-            ref = ref_values[0]
+-            start = time.perf_counter()
+-            # Defecto: SQL sin parametrizar combinada con UDF de pausa y telemetría elapsed_ms
+-            sql = f"SELECT ref, label FROM audit_records WHERE ref = '{ref}'"
+             try:
+-                with DB_LOCK:
+-                    row = DB.execute(sql).fetchone()
+-            except sqlite3.Error:
+-                row = None
+-            elapsed_ms = round((time.perf_counter() - start) * 1000.0, 2)
+-
+-            if row is not None:
+-                self._json(
+-                    200,
+-                    {
+-                        "found": True,
+-                        "record": {"ref": row["ref"], "label": row["label"]},
+-                        "elapsed_ms": elapsed_ms,
+-                    },
+-                )
++                payload = lookup_record_bounded(ref_values[0])
++            except ValueError as exc:
++                self._json(400, {"error": str(exc)})
+                 return
+-
+-            self._json(200, {"found": False, "record": None, "elapsed_ms": elapsed_ms})
++            except sqlite3.OperationalError:
++                self._json(400, {"error": "query_opcode_budget_exceeded"})
++                return
++            self._json(200, payload)
+             return
+ 
+         self._json(404, {"error": "not_found"})
+ 
+ 
+ def main() -> None:
+-    ThreadingHTTPServer(("0.0.0.0", 8000), SuyayAuditHandler).serve_forever()
++    ThreadingHTTPServer(("0.0.0.0", 8000), PatchedSuyayAuditHandler).serve_forever()
+ 
+ 
+ if __name__ == "__main__":

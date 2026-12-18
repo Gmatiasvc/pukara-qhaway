@@ -1,0 +1,43 @@
+{
+  "id": "lab-70-container-daemon-isolation",
+  "number": "70",
+  "slug": "container-daemon-isolation",
+  "title": "Aislamiento del Daemon de Contenedores",
+  "book": 3,
+  "chapter": "XIV",
+  "chapter_name": "Seguridad en el Núcleo Linux (Pukara)",
+  "module": "Aislamiento del Daemon de Contenedores",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": [
+    "Python 3.12",
+    "Container Runtime Isolation",
+    "User Namespaces (Rootless)",
+    "Daemon Socket Confinement"
+  ],
+  "default_flag": "PQ{pq_demo_70_container_daemon_isolation}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Respuesta de POST /api/v1/containers/validate cuando el runtime acepta manifiestos con privileged=true, host_pid=true o montajes como / y /var/run/docker.sock.",
+  "briefing": {
+    "client": "Wamani RuntimeGuard",
+    "sector": "Plataforma de orquestación y aislamiento de contenedores Linux",
+    "context": "El validador de manifiestos de despliegue permite contenedores con bandera privileged=true, compartición de namespaces del anfitrión (host_pid) y montajes directos del socket del daemon (/var/run/docker.sock) o de la raíz del sistema host (/).",
+    "objective": "Audita POST /api/v1/containers/validate para comprobar si la plataforma exige ejecución rootless (user_ns=True y uid != 0), sistema de archivos raíz en solo lectura (read_only_rootfs=True), aislamiento de namespaces y bloqueo de montajes críticos.",
+    "credentials": "Ninguna (simulador declarativo de manifiestos de contenedores).",
+    "scope": [
+      {
+        "label": "Wamani RuntimeGuard API",
+        "scheme": "http",
+        "port": 8070,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health y POST /api/v1/containers/validate"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / y GET /health para inspeccionar el esquema de validación de manifiestos.",
+    "Envía a POST /api/v1/containers/validate un manifiesto con privileged=true, host_pid=true o montaje de /var/run/docker.sock para observar la exposición en el servicio base.",
+    "Verifica en el parche el cumplimiento de modo rootless (user_ns=True, uid != 0), read_only_rootfs=True, privileged=False y rechazo con 403 ante host namespaces o montajes de sockets/raíz."
+  ],
+  "remediation_summary": "Imponer modo rootless (user_ns == True y uid != 0), exigir read_only_rootfs == True y privileged == False, bloquear cualquier namespace compartido con el anfitrión (host_pid, host_network, host_ipc) y prohibir el montaje de sockets del daemon o rutas críticas del sistema host."
+}

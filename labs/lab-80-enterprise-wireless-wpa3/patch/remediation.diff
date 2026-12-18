@@ -1,0 +1,137 @@
+--- src/app.py	2026-12-17 22:41:32.724747127 -0500
++++ patch/app.py	2026-12-17 22:41:33.724773013 -0500
+@@ -1,20 +1,52 @@
+-"""Wamani WLANPolicy — escenario base con degradación heredada sin PMF ni pin de certificado RADIUS."""
++"""Wamani WLANPolicy endurecido — WPA3 exclusivo, PMF obligatorio y pin SHA-256 RADIUS."""
+ 
+ import hashlib
+ import hmac
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ import json
+-import os
+ 
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_80_enterprise_wireless_wpa3}")
++ALLOWED_SUITES = frozenset({"WPA3-Enterprise", "WPA3-SAE"})
++REQUIRED_PMF_MODE = "required"
+ EXPECTED_RADIUS_CERT_SHA256 = hashlib.sha256(
+     b"wamani-corp-radius-server-cert-2026-v1"
+ ).hexdigest()
+-SUPPORTED_SUITES = frozenset({"WPA2-PSK", "WPA2-Enterprise", "WPA3-Enterprise", "WPA3-SAE"})
+-SUPPORTED_PMF_MODES = frozenset({"disabled", "optional", "required"})
+ 
+ 
+-class WamaniWLANPolicyHandler(BaseHTTPRequestHandler):
++def evaluate_wlan_association(body: dict) -> dict:
++    """Exige WPA3-Enterprise/WPA3-SAE, pmf_mode='required' y pin exacto de certificado RADIUS."""
++    suite = body.get("suite")
++    pmf_mode = body.get("pmf_mode")
++
++    if not isinstance(suite, str) or not suite.strip():
++        raise ValueError("missing_or_invalid_suite")
++    if not isinstance(pmf_mode, str) or not pmf_mode.strip():
++        raise ValueError("missing_or_invalid_pmf_mode")
++
++    if suite not in ALLOWED_SUITES:
++        raise PermissionError("insecure_wlan_suite_rejected")
++
++    if pmf_mode != REQUIRED_PMF_MODE:
++        raise PermissionError("pmf_required")
++
++    radius_cert_sha256 = body.get("radius_cert_sha256")
++    if not isinstance(radius_cert_sha256, str) or not radius_cert_sha256:
++        raise PermissionError("radius_cert_pin_required")
++
++    if not hmac.compare_digest(radius_cert_sha256, EXPECTED_RADIUS_CERT_SHA256):
++        raise PermissionError("radius_cert_pin_mismatch")
++
++    return {
++        "associated": True,
++        "ssid": "WAMANI-CORP",
++        "suite": suite,
++        "pmf_mode": REQUIRED_PMF_MODE,
++        "pmf_80211w_enforced": True,
++        "radius_cert_pinned": True,
++        "wlan_mode": "strict-wpa3-pmf-radius-pinned",
++    }
++
++
++class PatchedWamaniWLANPolicyHandler(BaseHTTPRequestHandler):
+     def log_message(self, format: str, *args) -> None:  # noqa: A002
+         return
+ 
+@@ -42,7 +74,7 @@
+                 {
+                     "status": "ok",
+                     "service": "wamani-wlanpolicy",
+-                    "wlan_mode": "legacy-downgrade-permissive",
++                    "wlan_mode": "strict-wpa3-pmf-radius-pinned",
+                 },
+             )
+             return
+@@ -53,7 +85,8 @@
+                     "service": "wamani-wlanpolicy",
+                     "endpoints": ["/health", "/api/v1/wlan/associate"],
+                     "ssid": "WAMANI-CORP",
+-                    "supported_suites": sorted(SUPPORTED_SUITES),
++                    "allowed_suites": sorted(ALLOWED_SUITES),
++                    "required_pmf_mode": REQUIRED_PMF_MODE,
+                     "expected_radius_cert_sha256": EXPECTED_RADIUS_CERT_SHA256,
+                 },
+             )
+@@ -68,46 +101,19 @@
+         if body is None:
+             self._json(400, {"error": "invalid_json"})
+             return
+-
+-        suite = body.get("suite")
+-        pmf_mode = body.get("pmf_mode")
+-        if not isinstance(suite, str) or suite not in SUPPORTED_SUITES:
+-            self._json(400, {"error": "invalid_wlan_suite"})
+-            return
+-        if not isinstance(pmf_mode, str) or pmf_mode not in SUPPORTED_PMF_MODES:
+-            self._json(400, {"error": "invalid_pmf_mode"})
+-            return
+-
+-        radius_cert_sha256 = body.get("radius_cert_sha256")
+-        radius_pinned = isinstance(radius_cert_sha256, str) and hmac.compare_digest(
+-            radius_cert_sha256, EXPECTED_RADIUS_CERT_SHA256
+-        )
+-
+-        # Defecto: acepta negociación heredada sin PMF y omite verificar huella RADIUS
+-        is_hardened_profile = (
+-            suite in {"WPA3-Enterprise", "WPA3-SAE"}
+-            and pmf_mode == "required"
+-            and radius_pinned
+-        )
+-
+-        response: dict = {
+-            "associated": True,
+-            "ssid": "WAMANI-CORP",
+-            "suite": suite,
+-            "pmf_mode": pmf_mode,
+-            "radius_cert_pinned": radius_pinned,
+-            "wlan_mode": "legacy-downgrade-permissive",
+-        }
+-        if not is_hardened_profile:
+-            response["corporate_network_key"] = {
+-                "ssid": "WAMANI-CORP",
+-                "pmk_secret": FLAG,
+-            }
+-        self._json(200, response)
++        try:
++            result = evaluate_wlan_association(body)
++        except ValueError as exc:
++            self._json(400, {"associated": False, "error": str(exc)})
++            return
++        except PermissionError as exc:
++            self._json(403, {"associated": False, "error": str(exc)})
++            return
++        self._json(200, result)
+ 
+ 
+ def main() -> None:
+-    ThreadingHTTPServer(("0.0.0.0", 8000), WamaniWLANPolicyHandler).serve_forever()
++    ThreadingHTTPServer(("0.0.0.0", 8000), PatchedWamaniWLANPolicyHandler).serve_forever()
+ 
+ 
+ if __name__ == "__main__":

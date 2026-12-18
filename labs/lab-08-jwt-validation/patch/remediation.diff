@@ -1,0 +1,18 @@
+--- a/src/app.py
++++ b/patch/app.py
+@@ -11,10 +11,15 @@
+-WEAK_SECRET = b"pq_demo_secret"
++SIGNING_KEY = os.environ.get("JWT_SIGNING_SECRET", ...).encode("utf-8")
++if len(SIGNING_KEY) < 32:
++    raise RuntimeError("JWT_SIGNING_SECRET >= 32 bytes requerido")
+@@ -31,14 +35,17 @@
+-def verify_jwt_vulnerable(token: str) -> dict | None:
++def verify_jwt_strict(token: str) -> dict | None:
+     parts = token.split(".")
+-    if alg == "none":
+-        return payload
+-    if alg == "hs256":
+-        ...
++    if header.get("alg") != "HS256" or header.get("typ") != "JWT":
++        return None
++    # Valida firma HMAC en tiempo constante + exp, iss, aud y revocación jti

@@ -1,0 +1,154 @@
+--- src/app.py	2026-12-17 21:56:23.725285581 -0500
++++ patch/app.py	2026-12-17 21:56:24.725304790 -0500
+@@ -1,14 +1,14 @@
+-"""Kuntur Billing — escenario vulnerable a BOLA/IDOR por ID secuencial sin filtro de tenant."""
++"""Kuntur Billing endurecido — UUIDv4, consulta filtrada por (id, tenant_id) y 404 uniforme."""
+ 
++import hmac
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ import json
+-import os
+ import re
+ import secrets
+ import sqlite3
+ import threading
++import uuid
+ 
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_20_object_level_authz}")
+ DB_LOCK = threading.Lock()
+ DB = sqlite3.connect(":memory:", check_same_thread=False, isolation_level=None)
+ DB.row_factory = sqlite3.Row
+@@ -18,6 +18,17 @@
+     "user_b": {"password": "pq_demo_20_kuntur_b_priv", "tenant_id": "tenant_b"},
+ }
+ SESSIONS: dict[str, dict[str, str]] = {}
++UUID_V4_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
++
++
++def is_valid_uuidv4(raw_id: str) -> bool:
++    if not UUID_V4_RE.fullmatch(raw_id):
++        return False
++    try:
++        parsed = uuid.UUID(raw_id, version=4)
++    except ValueError:
++        return False
++    return str(parsed) == raw_id and parsed.version == 4
+ 
+ 
+ def init_db(conn: sqlite3.Connection) -> None:
+@@ -25,7 +36,7 @@
+         conn.execute(
+             """
+             CREATE TABLE IF NOT EXISTS invoices (
+-                id INTEGER PRIMARY KEY,
++                id TEXT PRIMARY KEY,
+                 tenant_id TEXT NOT NULL,
+                 owner_id TEXT NOT NULL,
+                 amount_cents INTEGER NOT NULL,
+@@ -36,9 +47,9 @@
+         )
+         conn.execute("DELETE FROM invoices")
+         rows = [
+-            (101, "tenant_a", "user_a", 125000, "paid", "Suscripción mensual Kuntur Starter."),
+-            (102, "tenant_b", "user_b", 980000, "paid", f"Contrato confidencial Tenant B: {FLAG}"),
+-            (103, "tenant_a", "user_a", 45000, "pending", "Módulo de auditoría Q4."),
++            (str(uuid.uuid4()), "tenant_a", "user_a", 125000, "paid", "Suscripción mensual Kuntur Starter."),
++            (str(uuid.uuid4()), "tenant_b", "user_b", 980000, "paid", "Contrato confidencial Tenant B."),
++            (str(uuid.uuid4()), "tenant_a", "user_a", 45000, "pending", "Módulo de auditoría Q4."),
+         ]
+         conn.executemany("INSERT INTO invoices VALUES (?, ?, ?, ?, ?, ?)", rows)
+ 
+@@ -46,7 +57,19 @@
+ init_db(DB)
+ 
+ 
+-class BillingHandler(BaseHTTPRequestHandler):
++def fetch_tenant_invoice(invoice_id: str, tenant_id: str, conn: sqlite3.Connection = DB) -> dict | None:
++    if not is_valid_uuidv4(invoice_id):
++        return None
++    with DB_LOCK:
++        row = conn.execute(
++            "SELECT id, tenant_id, owner_id, amount_cents, status, private_notes "
++            "FROM invoices WHERE id = ? AND tenant_id = ?",
++            (invoice_id, tenant_id),
++        ).fetchone()
++    return dict(row) if row else None
++
++
++class PatchedBillingHandler(BaseHTTPRequestHandler):
+     def log_message(self, format: str, *args) -> None:  # noqa: A002
+         return
+ 
+@@ -73,7 +96,7 @@
+ 
+     def do_GET(self) -> None:  # noqa: N802
+         if self.path == "/health":
+-            self._json(200, {"status": "ok", "authz_mode": "sequential-no-tenant-check"})
++            self._json(200, {"status": "ok", "authz_mode": "uuidv4-tenant-scoped"})
+             return
+ 
+         if self.path == "/":
+@@ -81,7 +104,7 @@
+                 200,
+                 {
+                     "service": "kuntur-billing",
+-                    "endpoints": ["/api/v1/auth/login", "/api/v1/invoices", "/api/v1/invoices/<id>"],
++                    "endpoints": ["/api/v1/auth/login", "/api/v1/invoices", "/api/v1/invoices/<uuid>"],
+                 },
+             )
+             return
+@@ -93,28 +116,22 @@
+                 return
+             with DB_LOCK:
+                 rows = DB.execute(
+-                    "SELECT id, tenant_id, owner_id, amount_cents, status FROM invoices WHERE tenant_id = ? ORDER BY id",
++                    "SELECT id, tenant_id, owner_id, amount_cents, status FROM invoices WHERE tenant_id = ? ORDER BY amount_cents DESC",
+                     (session["tenant_id"],),
+                 ).fetchall()
+             self._json(200, {"tenant_id": session["tenant_id"], "invoices": [dict(r) for r in rows]})
+             return
+ 
+-        match = re.fullmatch(r"/api/v1/invoices/(\d+)", self.path)
+-        if match:
++        if self.path.startswith("/api/v1/invoices/"):
+             if not session:
+                 self._json(401, {"error": "authentication_required"})
+                 return
+-            invoice_id = int(match.group(1))
+-            with DB_LOCK:
+-                # Defecto BOLA/IDOR: filtra solo por id secuencial sin verificar tenant_id ni owner_id
+-                row = DB.execute(
+-                    "SELECT id, tenant_id, owner_id, amount_cents, status, private_notes FROM invoices WHERE id = ?",
+-                    (invoice_id,),
+-                ).fetchone()
+-            if not row:
++            invoice_id = self.path.removeprefix("/api/v1/invoices/")
++            invoice = fetch_tenant_invoice(invoice_id, session["tenant_id"])
++            if not invoice:
+                 self._json(404, {"error": "invoice_not_found"})
+                 return
+-            self._json(200, {"invoice": dict(row)})
++            self._json(200, {"invoice": invoice})
+             return
+ 
+         self._json(404, {"error": "not_found"})
+@@ -130,16 +147,16 @@
+         username = str(body.get("username", ""))
+         password = str(body.get("password", ""))
+         user = USERS.get(username)
+-        if not user or user["password"] != password:
++        if not user or not hmac.compare_digest(password.encode("utf-8"), user["password"].encode("utf-8")):
+             self._json(401, {"error": "invalid_credentials"})
+             return
+-        token = secrets.token_urlsafe(24)
++        token = secrets.token_urlsafe(32)
+         SESSIONS[token] = {"username": username, "tenant_id": user["tenant_id"]}
+         self._json(200, {"token": token, "username": username, "tenant_id": user["tenant_id"]})
+ 
+ 
+ def main() -> None:
+-    ThreadingHTTPServer(("0.0.0.0", 8000), BillingHandler).serve_forever()
++    ThreadingHTTPServer(("0.0.0.0", 8000), PatchedBillingHandler).serve_forever()
+ 
+ 
+ if __name__ == "__main__":

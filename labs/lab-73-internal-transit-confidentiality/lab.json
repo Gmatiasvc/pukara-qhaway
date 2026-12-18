@@ -1,0 +1,42 @@
+{
+  "id": "lab-73-internal-transit-confidentiality",
+  "number": "73",
+  "slug": "internal-transit-confidentiality",
+  "title": "Confidencialidad en Tránsito Interno",
+  "book": 3,
+  "chapter": "XV",
+  "chapter_name": "Segmentación y Tránsito en Red (Puriy)",
+  "module": "Confidencialidad en Tránsito Interno",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": [
+    "Python 3.12",
+    "Service Mesh",
+    "mTLS & SPIFFE Identity"
+  ],
+  "default_flag": "PQ{pq_demo_73_internal_transit_confidentiality}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Credencial de servicio expuesta en la respuesta de POST /api/v1/mesh/relay cuando el modo permisivo acepta tráfico interno en texto claro.",
+  "briefing": {
+    "client": "Tambo ServiceMesh",
+    "sector": "Malla de comunicación interna entre microservicios",
+    "context": "El plano de datos interno opera en modo permisivo y acepta descriptores de transporte en texto claro o sin verificación mTLS ni lista blanca estricta de identidades SPIFFE.",
+    "objective": "Audita POST /api/v1/mesh/relay para comprobar si la malla exige estrictamente protocol igual a mtls, mtls_verified igual a True e identidad SPIFFE autorizada bajo pukara.local.",
+    "credentials": "Ninguna en el escenario base; la malla endurecida exige identidad SPIFFE autorizada con mTLS verificado.",
+    "scope": [
+      {
+        "label": "Tambo ServiceMesh API",
+        "scheme": "http",
+        "port": 8073,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health y POST /api/v1/mesh/relay"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / para revisar el dominio de confianza declarado y las identidades SPIFFE autorizadas.",
+    "Evalúa POST /api/v1/mesh/relay enviando {\"protocol\": \"<conceptual_placeholder>\", \"peer_spiffe_id\": \"<conceptual_placeholder>\", \"mtls_verified\": false} para observar el comportamiento permisivo.",
+    "Comprueba en el parche que se rechacen con 403 protocolos en texto claro, pares con mtls_verified distinto de True y SPIFFE IDs fuera de la lista blanca exacta."
+  ],
+  "remediation_summary": "Deshabilitar el modo permisivo de la malla de servicios exigiendo protocol igual a mtls, mtls_verified booleano True y coincidencia exacta de identidad spiffe://pukara.local/... contra una lista blanca explícita."
+}

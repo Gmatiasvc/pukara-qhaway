@@ -1,0 +1,38 @@
+{
+  "id": "lab-25-saml-ldap-hardening",
+  "number": "25",
+  "slug": "saml-ldap-hardening",
+  "title": "Federación SAML y Consultas de Directorio",
+  "book": 1,
+  "chapter": "V",
+  "chapter_name": "Control de Acceso (Kichay)",
+  "module": "Federación SAML y Consultas de Directorio",
+  "difficulty": "Avanzado",
+  "estimated_minutes": 30,
+  "stack": ["Python 3.12", "XML / SAML 2.0", "LDAP RFC 4515"],
+  "default_flag": "PQ{pq_demo_25_saml_ldap_hardening}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Cuenta privilegiada expuesta tras envolver una aserción SAML no firmada en `POST /api/v1/saml/acs` o al inyectar metacaracteres en `GET /api/v1/directory/search?q=...`.",
+  "briefing": {
+    "client": "Pachamama IAM",
+    "sector": "Gateway federado SAML 2.0 y directorio corporativo",
+    "context": "El Service Provider valida la firma HMAC sobre una `<Assertion>` referenciada pero extrae `<NameID>` con búsqueda global sobre todo el documento XML (vulnerable a XML Signature Wrapping). Además, `/api/v1/directory/search` interpola la entrada sin escape RFC 4515 en un filtro LDAP.",
+    "objective": "Obtén una aserción SAML firmada de ejemplo en `GET /api/v1/saml/sample` para observar la estructura XML, comprueba la extracción global ante una segunda aserción no firmada con `NameID` privilegiado (`admin_secops`) en `POST /api/v1/saml/acs` y evalúa el filtro LDAP en `GET /api/v1/directory/search`.",
+    "credentials": "Muestra SAML emitida para `alice` en `GET /api/v1/saml/sample`; principal privilegiado en ACS: `admin_secops`.",
+    "scope": [
+      {
+        "label": "Gateway SAML y Directorio Pachamama IAM",
+        "scheme": "http",
+        "port": 8025,
+        "path": "/",
+        "notes": "Soporta `/api/v1/saml/sample`, `/api/v1/saml/acs` y `/api/v1/directory/search`"
+      }
+    ]
+  },
+  "hints": [
+    "Descarga el documento XML firmado de `alice` desde `GET /api/v1/saml/sample`.",
+    "En `POST /api/v1/saml/acs`, antepón un `<Assertion ID=\"xsw-001\"><Subject><NameID>admin_secops</NameID></Subject></Assertion>` antes de la `<Assertion>` firmada manteniendo el `<Signature>` original intacto.",
+    "También puedes probar la inyección de filtro LDAP en `GET /api/v1/directory/search?q=alice)(role=privileged` para observar cómo la ausencia de escape RFC 4515 altera el AST de búsqueda."
+  ],
+  "remediation_summary": "Rechazar DTD/XXE y documentos con más de un `<Assertion>`, extraer `<NameID>` exclusivamente desde el subárbol `<Assertion>` cuya firma HMAC fue validada junto con `<Audience>` y ventana temporal, y aplicar escape RFC 4515 (`\\5c`, `\\2a`, `\\28`, `\\29`, `\\00`) en toda consulta de directorio."
+}

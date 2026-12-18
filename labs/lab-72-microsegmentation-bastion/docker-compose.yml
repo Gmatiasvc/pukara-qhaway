@@ -1,0 +1,17 @@
+services:
+  app:
+    build:
+      context: ./src
+    container_name: pq-lab-72-app
+    environment:
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_72_microsegmentation_bastion}}
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8072:8000"
+    networks:
+      - pq-net-72
+    restart: unless-stopped
+
+networks:
+  pq-net-72:
+    name: pq-net-72
+    driver: bridge

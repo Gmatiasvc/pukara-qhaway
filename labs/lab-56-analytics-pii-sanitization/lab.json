@@ -1,0 +1,43 @@
+{
+  "id": "lab-56-analytics-pii-sanitization",
+  "number": "56",
+  "slug": "analytics-pii-sanitization",
+  "title": "Saneamiento de Identificadores en Tuberías Analíticas",
+  "book": 2,
+  "chapter": "XI",
+  "chapter_name": "Ingeniería de Privacidad (Waqaychay)",
+  "module": "Saneamiento de Identificadores en Tuberías Analíticas",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 20,
+  "stack": [
+    "Python 3.12",
+    "Telemetry Pipeline",
+    "Regex PII Scrubbing",
+    "HMAC Pseudonymization"
+  ],
+  "default_flag": "PQ{pq_demo_56_analytics_pii_sanitization}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Cabecera Authorization / traza cruda almacenada y expuesta sin saneamiento por GET /api/v1/telemetry/events.",
+  "briefing": {
+    "client": "Mayu Telemetry",
+    "sector": "Plataforma de observabilidad y analítica de eventos",
+    "context": "La tubería de ingestión registra trazas de auditoría conservando correos electrónicos, documentos nacionales de identidad y cabeceras Authorization o tokens secretos en texto claro tanto en memoria como en el endpoint de consulta.",
+    "objective": "Inspecciona GET /api/v1/telemetry/events y POST /api/v1/telemetry/ingest para comprobar si la tubería sanea identificadores y elimina campos prohibidos antes de persistir o responder.",
+    "credentials": "Ninguna (endpoints de ingestión y lectura de telemetría).",
+    "scope": [
+      {
+        "label": "Mayu Telemetry API",
+        "scheme": "http",
+        "port": 8056,
+        "path": "/",
+        "notes": "Soporta GET /health, GET /api/v1/telemetry/events y POST /api/v1/telemetry/ingest"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET /api/v1/telemetry/events para observar los campos crudos de las trazas iniciales.",
+    "Envía un evento de prueba a POST /api/v1/telemetry/ingest con correo electrónico, documento numérico y cabecera Authorization para verificar cómo persisten.",
+    "Verifica en el parche que toda cadena se someta a detección regex con sustitución seudónima HMAC (tok_<hex>) y eliminación recursiva de claves prohibidas."
+  ],
+  "remediation_summary": "Aplicar una tubería obligatoria de saneamiento antes de persistir y devolver eventos: eliminar recursivamente campos prohibidos (Authorization, Cookie, x-api-key, tokens crudos) y reemplazar correos, documentos nacionales y credenciales detectados por seudónimos HMAC-SHA256 deterministas (tok_<hex>)."
+}

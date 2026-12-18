@@ -1,0 +1,167 @@
+--- src/app.py	2026-12-17 22:03:54.725963076 -0500
++++ patch/app.py	2026-12-17 22:03:55.725982341 -0500
+@@ -1,73 +1,66 @@
+-"""Wari Docs — escenario vulnerable a inyección de operadores en almacén documental."""
++"""Wari Docs endurecido — validación estricta de tipos escalares y comparación HMAC constante."""
+ 
++import hmac
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ import json
+-import os
+-import re
+ 
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_31_document_store_typing}")
+ MAX_BODY_BYTES = 16384
++MAX_USERNAME_LEN = 64
++MAX_PASSWORD_LEN = 128
++DUMMY_SECRET = "pq_demo_31_constant_time_padding_secret"
+ 
+-USERS_COLLECTION = [
+-    {
++USERS_BY_USERNAME = {
++    "admin_wari": {
+         "username": "admin_wari",
+         "password": "pq_demo_31_wari_admin_vault_secret",
+         "role": "admin",
+         "department": "security",
+-        "note": FLAG,
+     },
+-    {
++    "operador": {
+         "username": "operador",
+         "password": "pq_demo_31_operador_pass",
+         "role": "user",
+         "department": "operations",
+-        "note": "Cuenta operativa estándar",
+     },
+-]
++}
+ 
+ 
+-def eval_condition(doc_val: object, condition: object) -> bool:
+-    """Evalúa igualdad escalar o diccionarios de operadores estilo BSON/NoSQL."""
+-    if isinstance(condition, dict):
+-        if "op" in condition:
+-            op = condition.get("op")
+-            val = condition.get("value")
+-        elif len(condition) == 1:
+-            raw_op, val = next(iter(condition.items()))
+-            op = str(raw_op).lstrip("$")
+-        else:
+-            return False
+-
+-        if op == "eq":
+-            return doc_val == val
+-        if op == "ne":
+-            return doc_val != val
+-        if op == "gt":
+-            return isinstance(doc_val, str) and isinstance(val, str) and doc_val > val
+-        if op == "lt":
+-            return isinstance(doc_val, str) and isinstance(val, str) and doc_val < val
+-        if op == "in":
+-            return isinstance(val, list) and doc_val in val
+-        if op == "regex":
+-            if not (isinstance(doc_val, str) and isinstance(val, str)):
+-                return False
+-            try:
+-                return bool(re.search(val, doc_val))
+-            except re.error:
+-                return False
+-        return False
+-    return doc_val == condition
+-
+-
+-def find_user_document(query_filter: dict) -> dict | None:
+-    """Busca el primer documento en memoria que satisface el filtro completo."""
+-    for doc in USERS_COLLECTION:
+-        if all(eval_condition(doc.get(field), cond) for field, cond in query_filter.items()):
+-            return doc
+-    return None
++def validate_scalar_text(value: object, field_name: str, *, max_len: int) -> str:
++    """Exige estrictamente una cadena escalar acotada sin bytes nulos ni objetos anidados."""
++    if not isinstance(value, str):
++        raise ValueError(f"invalid_field_type:{field_name}")
++    if not value or len(value) > max_len or "\x00" in value:
++        raise ValueError(f"invalid_field_length:{field_name}")
++    return value
++
++
++def verify_credentials_strict(raw_username: object, raw_password: object) -> tuple[int, dict]:
++    """Valida tipos escalares y verifica secretos en tiempo constante."""
++    try:
++        username = validate_scalar_text(raw_username, "username", max_len=MAX_USERNAME_LEN)
++        password = validate_scalar_text(raw_password, "password", max_len=MAX_PASSWORD_LEN)
++    except ValueError as exc:
++        return 400, {"authenticated": False, "error": str(exc)}
++
++    user = USERS_BY_USERNAME.get(username)
++    expected_secret = user["password"] if user is not None else DUMMY_SECRET
++    matched = hmac.compare_digest(
++        expected_secret.encode("utf-8"),
++        password.encode("utf-8"),
++    )
++    if user is None or not matched:
++        return 401, {"authenticated": False, "error": "invalid_credentials"}
++
++    return 200, {
++        "authenticated": True,
++        "username": user["username"],
++        "role": user["role"],
++        "department": user["department"],
++        "policy": "strict-scalar-typing",
++    }
+ 
+ 
+-class WariDocsHandler(BaseHTTPRequestHandler):
++class PatchedWariDocsHandler(BaseHTTPRequestHandler):
+     def log_message(self, format: str, *args) -> None:  # noqa: A002
+         return
+ 
+@@ -92,7 +85,7 @@
+ 
+     def do_GET(self) -> None:  # noqa: N802
+         if self.path == "/health":
+-            self._json(200, {"status": "ok", "store_mode": "untyped-filter-query"})
++            self._json(200, {"status": "ok", "store_mode": "strict-scalar-typing"})
+             return
+         if self.path == "/":
+             self._json(
+@@ -101,7 +94,7 @@
+                     "service": "wari-docs",
+                     "endpoints": ["/api/v1/auth/verify"],
+                     "demo_account": {"username": "operador", "password": "pq_demo_31_operador_pass"},
+-                    "privileged_target": "admin_wari",
++                    "policy": "strict-scalar-typing",
+                 },
+             )
+             return
+@@ -121,26 +114,12 @@
+             self._json(400, {"authenticated": False, "error": "missing_credentials"})
+             return
+ 
+-        # Defecto: acepta diccionarios JSON anidados en username o password como operadores
+-        query_filter = {"username": body["username"], "password": body["password"]}
+-        user = find_user_document(query_filter)
+-        if user is None:
+-            self._json(401, {"authenticated": False, "error": "invalid_credentials"})
+-            return
+-
+-        response = {
+-            "authenticated": True,
+-            "username": user["username"],
+-            "role": user["role"],
+-            "department": user["department"],
+-        }
+-        if user["role"] == "admin":
+-            response["flag"] = user["note"]
+-        self._json(200, response)
++        status, payload = verify_credentials_strict(body["username"], body["password"])
++        self._json(status, payload)
+ 
+ 
+ def main() -> None:
+-    ThreadingHTTPServer(("0.0.0.0", 8000), WariDocsHandler).serve_forever()
++    ThreadingHTTPServer(("0.0.0.0", 8000), PatchedWariDocsHandler).serve_forever()
+ 
+ 
+ if __name__ == "__main__":

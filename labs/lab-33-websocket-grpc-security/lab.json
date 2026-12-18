@@ -1,0 +1,38 @@
+{
+  "id": "lab-33-websocket-grpc-security",
+  "number": "33",
+  "slug": "websocket-grpc-security",
+  "title": "Seguridad en WebSockets y gRPC",
+  "book": 1,
+  "chapter": "VI",
+  "chapter_name": "Inyección en Motores de Datos (Ch'uya)",
+  "module": "Seguridad en WebSockets y gRPC",
+  "difficulty": "Avanzado",
+  "estimated_minutes": 30,
+  "stack": ["Python 3.12", "WebSocket Handshake", "gRPC / HMAC & Strict Schema"],
+  "default_flag": "PQ{pq_demo_33_websocket_grpc_security}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Flujo interno entregado por `GET /ws/handshake` sin validar `Origin` ni token, y respuesta administrativa de `POST /grpc/TelemetryService/GetSummary` al enviar `x-role: admin` sin firma.",
+  "briefing": {
+    "client": "Kuntur Stream",
+    "sector": "Pasarela de suscripción en tiempo real (WebSocket) y telemetría RPC (gRPC)",
+    "context": "La pasarela `Kuntur Stream` acepta el handshake WebSocket en `GET /ws/handshake` desde cualquier cabecera `Origin` sin verificar token de sesión, entregando eventos internos confidenciales. Asimismo, el método RPC `POST /grpc/TelemetryService/GetSummary` confía directamente en la cabecera no firmada `x-role` y carece de validación estricta de esquema sobre el mensaje de solicitud.",
+    "objective": "Realiza una petición `GET /ws/handshake` enviando un `Origin` externo no autorizado (`https://evil.example`) y sin token para observar la entrega de eventos internos; luego invoca `POST /grpc/TelemetryService/GetSummary` con la cabecera `x-role: admin` para validar la suplantación de metadatos RPC.",
+    "credentials": "Cuenta estándar para tokens `viewer`: `operator` / `pq_demo_33_operator_pass` en `POST /api/v1/auth/token`. Origen autorizado en parche: `https://portal.kuntur.local`.",
+    "scope": [
+      {
+        "label": "Pasarela Kuntur Stream (WS + gRPC)",
+        "scheme": "http",
+        "port": 8033,
+        "path": "/",
+        "notes": "Soporta `GET /health`, `GET /`, `GET /ws/handshake`, `POST /grpc/TelemetryService/GetSummary` y `POST /api/v1/auth/token`"
+      }
+    ]
+  },
+  "hints": [
+    "Envía `GET /ws/handshake` con cabecera `Origin: https://evil.example` sin `Authorization` para comprobar la ausencia de lista blanca de orígenes y de autenticación.",
+    "Envía `POST /grpc/TelemetryService/GetSummary` con `{\"node_id\": \"kuntur-core-01\"}` y cabecera `x-role: admin` sin token criptográfico.",
+    "Observa también que el servicio vulnerable acepta tipos malformados en `window_seconds` o campos desconocidos sin validar el contrato RPC."
+  ],
+  "remediation_summary": "Validar coincidencia exacta de `Origin` contra lista blanca (`https://portal.kuntur.local`), exigir token HMAC-SHA256 válido y vigente tanto en `/ws/handshake` como en cada invocación gRPC ignorando cabeceras `x-role` no firmadas, y aplicar validación estricta de tipos, rangos y campos permitidos sobre los mensajes RPC."
+}

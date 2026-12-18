@@ -1,0 +1,42 @@
+{
+  "id": "lab-83-cicd-oidc-isolation",
+  "number": "83",
+  "slug": "cicd-oidc-isolation",
+  "title": "Seguridad en Tuberías de Integración",
+  "book": 3,
+  "chapter": "XVII",
+  "chapter_name": "Infraestructura Nativa de Nube (Phuyu)",
+  "module": "Seguridad en Tuberías de Integración",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": [
+    "Python 3.12",
+    "CI/CD Security",
+    "OIDC Federation & PR Isolation"
+  ],
+  "default_flag": "PQ{pq_demo_83_cicd_oidc_isolation}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Credencial estática de producción expuesta en POST /api/v1/ci/deploy-token cuando el flujo acepta eventos pull_request_target o fork_pr=True sin aislamiento ni validación OIDC.",
+  "briefing": {
+    "client": "Chaski CI-OIDC",
+    "sector": "Plano de emisión de credenciales de despliegue para tuberías CI/CD",
+    "context": "El servicio de entrega de credenciales entrega un secreto estático de producción incluso en flujos disparados por pull_request_target o bifurcaciones externas sin verificar identidad OIDC.",
+    "objective": "Audita POST /api/v1/ci/deploy-token para verificar que el parche elimine secretos estáticos, aísle eventos PR o bifurcaciones externas con HTTP 403 y exija un token OIDC efímero firmado con sub coincidiendo con repo:pukara/core:ref:refs/heads/main.",
+    "credentials": "Ninguna en el escenario base; la versión endurecida exige token OIDC efímero firmado y evento push confiable en rama principal.",
+    "scope": [
+      {
+        "label": "Chaski CI-OIDC API",
+        "scheme": "http",
+        "port": 8083,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health y POST /api/v1/ci/deploy-token"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / y GET /health para revisar el modelo de emisión de credenciales del servicio.",
+    "Evalúa POST /api/v1/ci/deploy-token con {\"event_type\": \"<conceptual_placeholder>\", \"ref\": \"<conceptual_placeholder>\", \"fork_pr\": true, \"oidc_claims\": {}} para observar la exposición de credenciales estáticas.",
+    "Comprueba en el parche el aislamiento con 403 para eventos PR/fork y la exigencia de token OIDC efímero firmado con sub para repo:pukara/core:ref:refs/heads/main."
+  ],
+  "remediation_summary": "Eliminar secretos estáticos de despliegue, aislar con HTTP 403 todos los eventos pull_request/pull_request_target y bifurcaciones externas (fork_pr=True) sin acceso a secretos, y exigir un token OIDC efímero firmado con reclamaciones verificadas (sub exacto, event_type push y rama main)."
+}

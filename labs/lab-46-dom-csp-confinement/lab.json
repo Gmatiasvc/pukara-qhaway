@@ -1,0 +1,38 @@
+{
+  "id": "lab-46-dom-csp-confinement",
+  "number": "46",
+  "slug": "dom-csp-confinement",
+  "title": "Confinamiento del DOM mediante CSP",
+  "book": 2,
+  "chapter": "IX",
+  "chapter_name": "Aislamiento en el Navegador (Llanthu)",
+  "module": "Confinamiento del DOM mediante CSP",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 20,
+  "stack": ["Python 3.12", "Content-Security-Policy", "Cryptographic Nonce"],
+  "default_flag": "PQ{pq_demo_46_dom_csp_confinement}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Estado de diagnóstico en GET /api/v1/csp/audit cuando el portal sirve páginas sin CSP restrictiva basada en nonce ni X-Frame-Options.",
+  "briefing": {
+    "client": "Llanthu Portal",
+    "sector": "Portal web interno de gestión operativa",
+    "context": "La vista HTML principal refleja parámetros de aviso en el documento sin política Content-Security-Policy restrictiva, sin nonce por respuesta y sin cabeceras contra incrustación en marcos.",
+    "objective": "Audita las cabeceras y cuerpo de GET /page junto con GET /api/v1/csp/audit para verificar si el portal confina la ejecución de scripts mediante CSP estricta con nonce efímero.",
+    "credentials": "Ninguna (página informativa y diagnóstico público).",
+    "scope": [
+      {
+        "label": "Llanthu Portal",
+        "scheme": "http",
+        "port": 8046,
+        "path": "/",
+        "notes": "Soporta GET /, GET /page y GET /api/v1/csp/audit"
+      }
+    ]
+  },
+  "hints": [
+    "Inspecciona las cabeceras HTTP devueltas por GET /page y compáralas con el diagnóstico en GET /api/v1/csp/audit.",
+    "Comprueba cómo refleja GET /page?notice=... un parámetro arbitrario en ausencia de CSP con nonce y sin X-Frame-Options.",
+    "Verifica en el parche que cada respuesta GET /page genere un nonce distinto con secrets.token_urlsafe(16), incluya script-src con strict-dynamic, object-src 'none', base-uri 'none', frame-ancestors 'none' y escape HTML."
+  ],
+  "remediation_summary": "Generar un nonce criptográfico efímero por respuesta con secrets.token_urlsafe(16), emitir Content-Security-Policy estricta (default-src 'self'; script-src 'nonce-...' 'strict-dynamic'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'), añadir X-Frame-Options: DENY y escapar parámetros reflejados."
+}

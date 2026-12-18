@@ -1,0 +1,38 @@
+{
+  "id": "lab-51-deep-link-confinement",
+  "number": "51",
+  "slug": "deep-link-confinement",
+  "title": "Confinamiento de Enlaces Profundos",
+  "book": 2,
+  "chapter": "X",
+  "chapter_name": "Seguridad en Plataformas Móviles (Apaychay)",
+  "module": "Confinamiento de Enlaces Profundos",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": ["Python 3.12", "App Links / Universal Links", "HMAC Action Tokens"],
+  "default_flag": "PQ{pq_demo_51_deep_link_confinement}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Respuesta de POST /api/v1/deeplink/dispatch cuando el enrutador acepta esquemas personalizados no verificados (apaychay://) y parámetros next_url/action sin firma de autorización.",
+  "briefing": {
+    "client": "Chaski MobileRouter",
+    "sector": "Enrutamiento móvil y validación de enlaces profundos",
+    "context": "El despachador móvil acepta esquemas personalizados (apaychay://) y parámetros next_url o action sin comprobar asociación verificada de dominio (assetlinks) ni token de autorización firmado.",
+    "objective": "Audita POST /api/v1/deeplink/dispatch para verificar si el enrutador confina la navegación exclusivamente a App Links HTTPS verificados, rutas permitidas y acciones firmadas con HMAC.",
+    "credentials": "Ninguna (simulador local Chaski MobileRouter).",
+    "scope": [
+      {
+        "label": "Simulador Chaski MobileRouter",
+        "scheme": "http",
+        "port": 8051,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health, GET /api/v1/deeplink/routes, GET /.well-known/assetlinks.json y POST /api/v1/deeplink/dispatch"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / y GET /api/v1/deeplink/routes para inspeccionar los esquemas y rutas registradas por el enrutador móvil.",
+    "Evalúa cómo procesa POST /api/v1/deeplink/dispatch una petición con {\"uri\": \"<conceptual_placeholder>\", \"action\": \"<conceptual_placeholder>\"} bajo un esquema personalizado sin verificación de dominio.",
+    "Verifica en el parche que solo se acepten App Links HTTPS hacia app.apaychay.local sobre rutas en lista blanca, rechazando next_url y exigiendo action_token firmado con HMAC y estado de verificación válido."
+  ],
+  "remediation_summary": "Restringir el enrutamiento exclusivamente a App Links / Universal Links HTTPS sobre el dominio verificado (app.apaychay.local), validar rutas y acciones contra listas blancas estrictas, prohibir redirecciones next_url arbitrarias y exigir un action_token HMAC válido con verification_state == verified."
+}

@@ -1,0 +1,42 @@
+{
+  "id": "lab-66-static-binary-inspection",
+  "number": "66",
+  "slug": "static-binary-inspection",
+  "title": "Inspección Estática de Binarios Compilados",
+  "book": 3,
+  "chapter": "XIII",
+  "chapter_name": "Integridad del Montículo Dinámico (Ukhupi)",
+  "module": "Inspección Estática de Binarios Compilados",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 20,
+  "stack": [
+    "Python 3.12",
+    "ELF Section Metadata Audit",
+    "External KMS Policy"
+  ],
+  "default_flag": "PQ{pq_demo_66_static_binary_inspection}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Reporte diagnóstico de POST /api/v1/binary/inspect sobre artefactos sin depuración de símbolos (.symtab) y con credenciales estáticas embebidas en .rodata.",
+  "briefing": {
+    "client": "Qhawariy SymbolAudit",
+    "sector": "Puerta de control estático en tuberías de compilación",
+    "context": "El auditor de metadatos binarios aprueba artefactos compilados que conservan tablas de símbolos de depuración y literales sensibles en la sección de solo lectura (.rodata), sin exigir delegación declarativa hacia un KMS externo.",
+    "objective": "Audita GET /api/v1/binary/catalog y POST /api/v1/binary/inspect para verificar si la puerta de control rechaza binarios sin strip, secretos embebidos en .rodata y referencias ausentes a KMS externo.",
+    "credentials": "Ninguna (endpoint interno de inspección de artefactos de compilación).",
+    "scope": [
+      {
+        "label": "Qhawariy SymbolAudit API",
+        "scheme": "http",
+        "port": 8066,
+        "path": "/",
+        "notes": "Soporta GET /health, GET /, GET /api/v1/binary/catalog y POST /api/v1/binary/inspect"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET /api/v1/binary/catalog para identificar los artefactos compilados registrados y sus metadatos de depuración.",
+    "Evalúa POST /api/v1/binary/inspect sobre los artefactos del catálogo para comprobar si el reporte diagnóstico aprueba secciones .symtab y .rodata no endurecidas.",
+    "En la versión endurecida, comprueba que se exija stripped == True con symtab_entries == 0, escaneo de cadenas estáticas en .rodata y referencia válida a KMS externo con rechazo HTTP 422."
+  ],
+  "remediation_summary": "Exigir binarios depurados (stripped == True y symtab_entries == 0), escanear todas las cadenas estáticas de .rodata para bloquear secretos o claves embebidas y validar una referencia declarativa a un proveedor KMS externo, devolviendo HTTP 422 ante cualquier incumplimiento."
+}

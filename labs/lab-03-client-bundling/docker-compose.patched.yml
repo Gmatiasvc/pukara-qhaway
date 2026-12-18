@@ -1,0 +1,30 @@
+services:
+  backend:
+    build:
+      context: ./src/backend
+    container_name: pq-lab-03-backend
+    environment:
+      - APP_MODE=patched
+    networks:
+      - pq-net-03
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: pq-lab-03-nginx
+    depends_on:
+      - backend
+    volumes:
+      - ./patch/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./src/web/index.html:/usr/share/nginx/html/index.html:ro
+      - ./patch/billing-client.js:/usr/share/nginx/html/assets/billing-client.js:ro
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8003:80"
+    networks:
+      - pq-net-03
+    restart: unless-stopped
+
+networks:
+  pq-net-03:
+    name: pq-net-03
+    driver: bridge

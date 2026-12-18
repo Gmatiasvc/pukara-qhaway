@@ -1,0 +1,165 @@
+--- src/app.py	2026-12-17 22:31:52.723637189 -0500
++++ patch/app.py	2026-12-17 22:31:53.723671929 -0500
+@@ -1,28 +1,70 @@
+-"""Chaski EdgeWAF — escenario base con filtro literal previo a decodificación y normalización."""
++"""Chaski EdgeWAF endurecido — decodificación porcentual acotada y normalización canónica previa."""
+ 
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ import json
+-import os
+ import posixpath
+ import re
+ from urllib.parse import unquote
+ 
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_74_waf_canonical_normalization}")
+-RESTRICTED_PREFIXES = ("/admin",)
++MAX_PATH_LENGTH = 512
++MAX_DECODE_PASSES = 3
++MALFORMED_PERCENT_RE = re.compile(r"%(?![0-9a-fA-F]{2})")
++RESTRICTED_PREFIXES = ("/admin", "/internal")
++
++
++def _has_control_or_backslash(text: str) -> bool:
++    return "\\" in text or any(ord(ch) < 32 or ord(ch) == 127 for ch in text)
++
++
++def canonicalize_request_path(raw_path: object) -> str:
++    """Decodifica porcentualmente en pases acotados, rechaza doble codificación y normaliza."""
++    if not isinstance(raw_path, str) or not raw_path or len(raw_path) > MAX_PATH_LENGTH:
++        raise ValueError("invalid_request_path")
++    if _has_control_or_backslash(raw_path) or not raw_path.startswith("/"):
++        raise ValueError("invalid_request_path_characters")
++
++    current = raw_path
++    decode_steps = 0
++    for _ in range(MAX_DECODE_PASSES):
++        if MALFORMED_PERCENT_RE.search(current):
++            raise ValueError("malformed_percent_encoding")
++        decoded = unquote(current)
++        if decoded == current:
++            break
++        decode_steps += 1
++        current = decoded
++        if decode_steps > 1:
++            raise ValueError("double_encoding_rejected")
++
++    if _has_control_or_backslash(current):
++        raise ValueError("disallowed_decoded_characters")
++
++    path_only = current.split("?", 1)[0].split("#", 1)[0]
++    if not path_only.startswith("/"):
++        raise ValueError("invalid_request_path")
+ 
+-
+-def backend_normalize_path(raw_path: str) -> str:
+-    """Normaliza en backend tras haber pasado el filtro WAF perimetral."""
+-    decoded = unquote(raw_path).split("?", 1)[0].split("#", 1)[0]
+-    lowered = decoded.lower()
++    lowered = path_only.lower()
+     collapsed = re.sub(r"/+", "/", lowered)
+-    normalized = posixpath.normpath(collapsed)
+-    if normalized.startswith("//"):
+-        normalized = "/" + normalized.lstrip("/")
+-    return normalized
++    canonical = posixpath.normpath(collapsed)
++    # En POSIX posixpath.normpath preserva '//' inicial; garantizamos barra inicial única
++    if canonical.startswith("//"):
++        canonical = "/" + canonical.lstrip("/")
++    return canonical
++
++
++def inspect_waf_path(raw_path: object) -> dict:
++    """Aplica normalización canónica completa antes de evaluar prefijos restringidos en el WAF."""
++    canonical = canonicalize_request_path(raw_path)
++    if any(canonical == prefix or canonical.startswith(prefix + "/") for prefix in RESTRICTED_PREFIXES):
++        raise PermissionError("waf_restricted_prefix_blocked")
++    return {
++        "allowed": True,
++        "canonical_path": canonical,
++        "waf_mode": "canonical-decode-normpath-waf",
++    }
+ 
+ 
+-class ChaskiEdgeWAFHandler(BaseHTTPRequestHandler):
++class PatchedChaskiEdgeWAFHandler(BaseHTTPRequestHandler):
+     def log_message(self, format: str, *args) -> None:  # noqa: A002
+         return
+ 
+@@ -50,7 +92,7 @@
+                 {
+                     "status": "ok",
+                     "service": "chaski-edgewaf",
+-                    "waf_mode": "naive-literal-prefix",
++                    "waf_mode": "canonical-decode-normpath-waf",
+                 },
+             )
+             return
+@@ -61,7 +103,7 @@
+                     "service": "chaski-edgewaf",
+                     "endpoints": ["/health", "/api/v1/waf/inspect"],
+                     "restricted_prefixes": list(RESTRICTED_PREFIXES),
+-                    "public_sample_paths": ["/api/v1/public/status", "/api/v1/public/docs"],
++                    "max_decode_passes": 1,
+                 },
+             )
+             return
+@@ -75,51 +117,19 @@
+         if body is None:
+             self._json(400, {"error": "invalid_json"})
+             return
+-
+-        request_path = body.get("request_path")
+-        if not isinstance(request_path, str) or not request_path.startswith("/"):
+-            self._json(400, {"error": "invalid_request_path"})
+-            return
+-
+-        # Defecto: WAF inspecciona coincidencia literal antes de decodificar o normalizar
+-        if any(request_path.startswith(prefix) for prefix in RESTRICTED_PREFIXES):
+-            self._json(
+-                403,
+-                {
+-                    "allowed": False,
+-                    "blocked_by": "waf-literal-prefix",
+-                    "request_path": request_path,
+-                },
+-            )
++        try:
++            result = inspect_waf_path(body.get("request_path"))
++        except ValueError as exc:
++            self._json(400, {"allowed": False, "error": str(exc)})
+             return
+-
+-        canonical_backend = backend_normalize_path(request_path)
+-        if canonical_backend == "/admin" or canonical_backend.startswith("/admin/"):
+-            self._json(
+-                200,
+-                {
+-                    "allowed": True,
+-                    "waf_inspected_raw": request_path,
+-                    "backend_canonical_path": canonical_backend,
+-                    "resource": "admin_console",
+-                    "admin_secret": FLAG,
+-                },
+-            )
++        except PermissionError as exc:
++            self._json(403, {"allowed": False, "error": str(exc)})
+             return
+-
+-        self._json(
+-            200,
+-            {
+-                "allowed": True,
+-                "waf_inspected_raw": request_path,
+-                "backend_canonical_path": canonical_backend,
+-                "resource": "public_gateway",
+-            },
+-        )
++        self._json(200, result)
+ 
+ 
+ def main() -> None:
+-    ThreadingHTTPServer(("0.0.0.0", 8000), ChaskiEdgeWAFHandler).serve_forever()
++    ThreadingHTTPServer(("0.0.0.0", 8000), PatchedChaskiEdgeWAFHandler).serve_forever()
+ 
+ 
+ if __name__ == "__main__":

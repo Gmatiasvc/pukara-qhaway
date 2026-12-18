@@ -1,0 +1,38 @@
+{
+  "id": "lab-31-document-store-typing",
+  "number": "31",
+  "slug": "document-store-typing",
+  "title": "Tipado Estricto en Bases Documentales",
+  "book": 1,
+  "chapter": "VI",
+  "chapter_name": "Inyección en Motores de Datos (Ch'uya)",
+  "module": "Tipado Estricto en Bases Documentales",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": ["Python 3.12", "JSON Document Store", "Strict Scalar Typing"],
+  "default_flag": "PQ{pq_demo_31_document_store_typing}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Respuesta de `POST /api/v1/auth/verify` al enviar un objeto operador (`{\"op\": \"ne\", \"value\": \"\"}`) en `password` o `username` para autenticarse como `admin_wari`.",
+  "briefing": {
+    "client": "Wari Docs",
+    "sector": "Almacén documental en memoria para directorio corporativo",
+    "context": "El servicio `Wari Docs` evalúa los filtros recibidos en `POST /api/v1/auth/verify` directamente sobre la colección de documentos de usuario en memoria. Al no restringir el tipo de `username` y `password` a cadenas escalares, un diccionario JSON con operadores de comparación (`{\"op\": \"ne\", \"value\": \"\"}`) transforma la verificación de igualdad en una condición verdadera para la cuenta privilegiada.",
+    "objective": "Inspecciona los endpoints disponibles en `GET /`, valida una autenticación legítima con la cuenta `operador` en `POST /api/v1/auth/verify` y comprueba cómo un objeto JSON operador en `password` autentica erróneamente como `admin_wari` exponiendo la flag.",
+    "credentials": "Cuenta estándar de prueba: `operador` / `pq_demo_31_operador_pass`. Cuenta privilegiada objetivo: `admin_wari`.",
+    "scope": [
+      {
+        "label": "Servicio Documental Wari Docs",
+        "scheme": "http",
+        "port": 8031,
+        "path": "/",
+        "notes": "Soporta `GET /health`, `GET /` y `POST /api/v1/auth/verify`"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta `GET /` para identificar la cuenta estándar `operador`, el usuario objetivo `admin_wari` y la ruta `POST /api/v1/auth/verify`.",
+    "Envía una petición JSON con `\"username\": \"admin_wari\"` y sustituye la cadena de `\"password\"` por un objeto de filtro `{\"op\": \"ne\", \"value\": \"\"}`.",
+    "Observa que la inyección también funciona cuando ambos campos (`username` y `password`) usan objetos de comparación al evaluar el primer documento coincidente."
+  ],
+  "remediation_summary": "Validar estrictamente tipos escalares primitivos (`isinstance(val, str)` con límites de longitud y rechazo de bytes nulos) antes de construir el filtro de búsqueda, rechazar objetos o tipos no textuales con `400 Bad Request`, indexar usuarios por identificador escalar exacto y verificar secretos en tiempo constante con `hmac.compare_digest`."
+}

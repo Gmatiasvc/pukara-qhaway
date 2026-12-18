@@ -1,0 +1,15 @@
+--- a/src/app.py
++++ b/patch/app.py
+@@ -12,18 +12,21 @@
+-def _unsalted_sha256(password: str) -> str:
+-    return hashlib.sha256(password.encode("utf-8")).hexdigest()
++def hash_password(password: str, salt: bytes | None = None) -> str:
++    salt_bytes = salt or os.urandom(16)
++    dk = hashlib.scrypt(password.encode("utf-8"), salt=salt_bytes, n=16384, r=8, p=1, dklen=32)
++    return f"scrypt$16384$8$1${base64.b64encode(salt_bytes).decode()}${base64.b64encode(dk).decode()}"
+@@ -47,8 +56,6 @@
+-        if self.path == "/api/v1/auth/export-audit":
+-            ...
+         if self.path == "/api/v1/audit/secret":
+-        if not row or _unsalted_sha256(password) != row["pw_hash"]:
++        if not row or not verify_password(password, row["pw_hash"]):

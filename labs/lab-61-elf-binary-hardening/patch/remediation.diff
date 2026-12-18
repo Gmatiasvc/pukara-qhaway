@@ -1,0 +1,151 @@
+--- src/app.py	2026-12-17 22:31:28.722795646 -0500
++++ patch/app.py	2026-12-17 22:31:29.722831014 -0500
+@@ -1,13 +1,76 @@
+-"""Qhawariy ReleaseGate — escenario base que aprueba descriptores ELF sin validar mitigaciones."""
++"""Qhawariy ReleaseGate endurecido — exige x86_64, nx=True, pie=True, relro='full' y canary=True."""
+ 
++import hashlib
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ import json
+-import os
++import re
+ 
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_61_elf_binary_hardening}")
++ALLOWED_ARCHES = frozenset({"x86_64"})
++REQUIRED_RELRO = "full"
++ARTIFACT_NAME_RE = re.compile(r"^[a-zA-Z0-9._-]{2,64}$")
++
++
++def evaluate_elf_descriptor(body: dict) -> tuple[int, dict]:
++    """Valida estrictamente arquitectura y banderas de endurecimiento ELF del descriptor."""
++    artifact_name = body.get("artifact_name")
++    if not isinstance(artifact_name, str) or not ARTIFACT_NAME_RE.match(artifact_name.strip()):
++        return 400, {"approved": False, "error": "invalid_artifact_name"}
++    clean_name = artifact_name.strip()
++
++    violations: list[str] = []
++    arch = body.get("arch")
++    if not isinstance(arch, str) or arch not in ALLOWED_ARCHES:
++        violations.append("disallowed_arch")
++
++    nx = body.get("nx")
++    if not isinstance(nx, bool) or nx is not True:
++        violations.append("nx_required")
++
++    pie = body.get("pie")
++    if not isinstance(pie, bool) or pie is not True:
++        violations.append("pie_required")
++
++    relro = body.get("relro")
++    if not isinstance(relro, str) or relro != REQUIRED_RELRO:
++        violations.append("full_relro_required")
++
++    canary = body.get("canary")
++    if not isinstance(canary, bool) or canary is not True:
++        violations.append("stack_canary_required")
++
++    if violations:
++        return 422, {
++            "approved": False,
++            "artifact_name": clean_name,
++            "error": "elf_hardening_policy_failed",
++            "violations": violations,
++            "gate_mode": "strict-elf-hardening-gate",
++        }
++
++    canonical = json.dumps(
++        {
++            "artifact_name": clean_name,
++            "arch": arch,
++            "nx": True,
++            "pie": True,
++            "relro": REQUIRED_RELRO,
++            "canary": True,
++        },
++        separators=(",", ":"),
++        sort_keys=True,
++    ).encode("utf-8")
++
++    return 200, {
++        "approved": True,
++        "artifact_name": clean_name,
++        "arch": arch,
++        "hardening": {"nx": True, "pie": True, "relro": REQUIRED_RELRO, "canary": True},
++        "descriptor_sha256": hashlib.sha256(canonical).hexdigest(),
++        "gate_mode": "strict-elf-hardening-gate",
++    }
+ 
+ 
+-class ReleaseGateHandler(BaseHTTPRequestHandler):
++class PatchedReleaseGateHandler(BaseHTTPRequestHandler):
+     def log_message(self, format: str, *args) -> None:  # noqa: A002
+         return
+ 
+@@ -30,14 +93,14 @@
+ 
+     def do_GET(self) -> None:  # noqa: N802
+         if self.path == "/health":
+-            self._json(200, {"status": "ok", "service": "qhawariy-releasegate", "gate_mode": "permissive-no-elf-checks"})
++            self._json(200, {"status": "ok", "service": "qhawariy-releasegate", "gate_mode": "strict-elf-hardening-gate"})
+             return
+         if self.path == "/":
+             self._json(
+                 200,
+                 {
+                     "service": "qhawariy-releasegate",
+-                    "gate_mode": "permissive-no-elf-checks",
++                    "gate_mode": "strict-elf-hardening-gate",
+                     "endpoints": ["/health", "/api/v1/artifacts/policy", "/api/v1/artifacts/verify"],
+                 },
+             )
+@@ -47,8 +110,14 @@
+                 200,
+                 {
+                     "service": "qhawariy-releasegate",
+-                    "verification_enforced": False,
+-                    "inspected_fields": ["arch", "nx", "pie", "relro", "canary"],
++                    "verification_enforced": True,
++                    "allowed_arches": sorted(ALLOWED_ARCHES),
++                    "required_hardening": {
++                        "nx": True,
++                        "pie": True,
++                        "relro": REQUIRED_RELRO,
++                        "canary": True,
++                    },
+                 },
+             )
+             return
+@@ -62,30 +131,12 @@
+         if body is None:
+             self._json(400, {"error": "invalid_json"})
+             return
+-
+-        artifact_name = str(body.get("artifact_name", "")).strip()
+-        if not artifact_name:
+-            self._json(400, {"error": "missing_artifact_name"})
+-            return
+-
+-        # Defecto: aprueba cualquier descriptor sin comprobar protecciones ELF ni arquitectura
+-        self._json(
+-            200,
+-            {
+-                "approved": True,
+-                "artifact_name": artifact_name,
+-                "arch": body.get("arch", "unknown"),
+-                "verification_enforced": False,
+-                "deployment_signature": {
+-                    "signer": "qhawariy-ci-release",
+-                    "release_token": FLAG,
+-                },
+-            },
+-        )
++        status, result = evaluate_elf_descriptor(body)
++        self._json(status, result)
+ 
+ 
+ def main() -> None:
+-    ThreadingHTTPServer(("0.0.0.0", 8000), ReleaseGateHandler).serve_forever()
++    ThreadingHTTPServer(("0.0.0.0", 8000), PatchedReleaseGateHandler).serve_forever()
+ 
+ 
+ if __name__ == "__main__":

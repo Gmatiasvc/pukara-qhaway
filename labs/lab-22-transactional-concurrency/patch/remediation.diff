@@ -1,0 +1,155 @@
+--- src/app.py	2026-12-17 21:57:33.722630560 -0500
++++ patch/app.py	2026-12-17 21:57:34.722649783 -0500
+@@ -1,16 +1,15 @@
+-"""Qollqa Credits — escenario vulnerable a TOCTOU por lectura-espera-escritura no atómica."""
++"""Qollqa Credits endurecido — Lock + transacción SQLite BEGIN IMMEDIATE y UPDATE atómico."""
+ 
++import hmac
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ import json
+-import os
+ import secrets
+ import sqlite3
+ import threading
+ import time
+ 
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_22_transactional_concurrency}")
+ VIP_THRESHOLD = 150
+-DB_LOCK = threading.Lock()
++TX_LOCK = threading.Lock()
+ DB = sqlite3.connect(":memory:", check_same_thread=False, isolation_level=None)
+ DB.row_factory = sqlite3.Row
+ 
+@@ -19,7 +18,7 @@
+ 
+ 
+ def init_db(conn: sqlite3.Connection) -> None:
+-    with DB_LOCK:
++    with TX_LOCK:
+         conn.execute("CREATE TABLE IF NOT EXISTS wallets (username TEXT PRIMARY KEY, balance INTEGER NOT NULL)")
+         conn.execute(
+             "CREATE TABLE IF NOT EXISTS coupons (code TEXT PRIMARY KEY, amount INTEGER NOT NULL, redeemed INTEGER NOT NULL)"
+@@ -33,7 +32,41 @@
+ init_db(DB)
+ 
+ 
+-class WalletHandler(BaseHTTPRequestHandler):
++def redeem_coupon_atomic(username: str, code: str, conn: sqlite3.Connection = DB) -> tuple[int, dict]:
++    """Ejecuta canje idempotente serializado con BEGIN IMMEDIATE y verificación rowcount == 1."""
++    with TX_LOCK:
++        conn.execute("BEGIN IMMEDIATE")
++        try:
++            coupon = conn.execute("SELECT amount FROM coupons WHERE code = ?", (code,)).fetchone()
++            if not coupon:
++                conn.execute("ROLLBACK")
++                return 404, {"error": "coupon_not_found"}
++
++            cursor = conn.execute(
++                "UPDATE coupons SET redeemed = 1 WHERE code = ? AND redeemed = 0",
++                (code,),
++            )
++            if cursor.rowcount != 1:
++                conn.execute("ROLLBACK")
++                return 409, {"error": "coupon_already_redeemed"}
++
++            time.sleep(0.03)
++            conn.execute(
++                "UPDATE wallets SET balance = balance + ? WHERE username = ?",
++                (coupon["amount"], username),
++            )
++            balance = conn.execute(
++                "SELECT balance FROM wallets WHERE username = ?",
++                (username,),
++            ).fetchone()["balance"]
++            conn.execute("COMMIT")
++            return 200, {"redeemed": True, "code": code, "credited": coupon["amount"], "balance": balance}
++        except Exception:
++            conn.execute("ROLLBACK")
++            raise
++
++
++class PatchedWalletHandler(BaseHTTPRequestHandler):
+     def log_message(self, format: str, *args) -> None:  # noqa: A002
+         return
+ 
+@@ -60,7 +93,7 @@
+ 
+     def do_GET(self) -> None:  # noqa: N802
+         if self.path == "/health":
+-            self._json(200, {"status": "ok", "tx_mode": "non-atomic-toctou"})
++            self._json(200, {"status": "ok", "tx_mode": "serializable-begin-immediate"})
+             return
+ 
+         if self.path == "/":
+@@ -80,19 +113,19 @@
+             return
+ 
+         if self.path == "/api/v1/wallet":
+-            with DB_LOCK:
++            with TX_LOCK:
+                 row = DB.execute("SELECT balance FROM wallets WHERE username = ?", (username,)).fetchone()
+             self._json(200, {"username": username, "balance": row["balance"]})
+             return
+ 
+         if self.path == "/api/v1/rewards/vip":
+-            with DB_LOCK:
++            with TX_LOCK:
+                 row = DB.execute("SELECT balance FROM wallets WHERE username = ?", (username,)).fetchone()
+             balance = row["balance"]
+             if balance < VIP_THRESHOLD:
+                 self._json(403, {"error": "insufficient_balance", "balance": balance, "required": VIP_THRESHOLD})
+                 return
+-            self._json(200, {"tier": "VIP", "balance": balance, "flag": FLAG})
++            self._json(200, {"tier": "VIP", "balance": balance, "status": "verified"})
+             return
+ 
+         self._json(404, {"error": "not_found"})
+@@ -105,10 +138,11 @@
+                 return
+             username = str(body.get("username", ""))
+             password = str(body.get("password", ""))
+-            if USERS.get(username) != password:
++            expected = USERS.get(username)
++            if not expected or not hmac.compare_digest(password.encode("utf-8"), expected.encode("utf-8")):
+                 self._json(401, {"error": "invalid_credentials"})
+                 return
+-            token = secrets.token_urlsafe(24)
++            token = secrets.token_urlsafe(32)
+             SESSIONS[token] = username
+             self._json(200, {"token": token, "username": username})
+             return
+@@ -123,31 +157,15 @@
+                 self._json(400, {"error": "invalid_json"})
+                 return
+             code = str(body.get("code", "")).strip()
+-            with DB_LOCK:
+-                row = DB.execute("SELECT amount, redeemed FROM coupons WHERE code = ?", (code,)).fetchone()
+-            if not row:
+-                self._json(404, {"error": "coupon_not_found"})
+-                return
+-            if row["redeemed"] != 0:
+-                self._json(409, {"error": "coupon_already_redeemed"})
+-                return
+-
+-            # Defecto TOCTOU: latencia entre verificación SELECT y actualización UPDATE sin BEGIN IMMEDIATE
+-            time.sleep(0.03)
+-
+-            with DB_LOCK:
+-                DB.execute("UPDATE coupons SET redeemed = 1 WHERE code = ?", (code,))
+-                DB.execute("UPDATE wallets SET balance = balance + ? WHERE username = ?", (row["amount"], username))
+-                new_balance = DB.execute("SELECT balance FROM wallets WHERE username = ?", (username,)).fetchone()["balance"]
+-
+-            self._json(200, {"redeemed": True, "code": code, "credited": row["amount"], "balance": new_balance})
++            status, payload = redeem_coupon_atomic(username, code)
++            self._json(status, payload)
+             return
+ 
+         self._json(404, {"error": "not_found"})
+ 
+ 
+ def main() -> None:
+-    ThreadingHTTPServer(("0.0.0.0", 8000), WalletHandler).serve_forever()
++    ThreadingHTTPServer(("0.0.0.0", 8000), PatchedWalletHandler).serve_forever()
+ 
+ 
+ if __name__ == "__main__":

@@ -1,0 +1,217 @@
+--- src/app.py	2026-12-17 21:59:26.724803509 -0500
++++ patch/app.py	2026-12-17 21:59:27.724822747 -0500
+@@ -1,4 +1,4 @@
+-"""Pachamama IAM — escenario vulnerable a XSW en SAML e inyección de filtros LDAP sin escape."""
++"""Pachamama IAM endurecido — verificación SAML ligada al nodo firmado y escape LDAP RFC 4515."""
+ 
+ import hashlib
+ import hmac
+@@ -10,15 +10,14 @@
+ import urllib.parse
+ import xml.etree.ElementTree as ET
+ 
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_25_saml_ldap_hardening}")
+-IDP_HMAC_KEY = b"pq_demo_25_pachamama_idp_hmac_key_2026"
++IDP_HMAC_KEY = os.environ.get("PACHAMAMA_IDP_KEY", "pq_demo_25_pachamama_idp_hmac_key_2026").encode("utf-8")
+ SP_AUDIENCE = "sp.pachamama.local"
+ PRIVILEGED_SAML_SUBJECTS = {"admin_secops", "svc_pachamama_vault"}
+ 
+ DIRECTORY = [
+-    {"uid": "alice", "cn": "Alice Huaman", "ou": "users", "role": "user", "note": "Cuenta estándar"},
+-    {"uid": "bob", "cn": "Bob Quispe", "ou": "users", "role": "user", "note": "Analista de soporte"},
+-    {"uid": "svc_pachamama_vault", "cn": "Vault SecOps", "ou": "privileged", "role": "privileged", "note": FLAG},
++    {"uid": "alice", "cn": "Alice Huaman", "ou": "users", "role": "user"},
++    {"uid": "bob", "cn": "Bob Quispe", "ou": "users", "role": "user"},
++    {"uid": "svc_pachamama_vault", "cn": "Vault SecOps", "ou": "privileged", "role": "privileged"},
+ ]
+ 
+ 
+@@ -27,12 +26,18 @@
+     return hmac.new(IDP_HMAC_KEY, canonical.encode("utf-8"), hashlib.sha256).hexdigest()
+ 
+ 
+-def build_sample_saml(name_id: str = "alice", assertion_id: str = "assert-001", ttl_seconds: int = 600) -> str:
++def build_sample_saml(
++    name_id: str = "alice",
++    assertion_id: str = "assert-001",
++    audience: str = SP_AUDIENCE,
++    not_before_offset: int = -60,
++    not_on_or_after_offset: int = 600,
++) -> str:
+     now = int(time.time())
+     assertion_xml = (
+         f'<Assertion ID="{assertion_id}">'
+-        f'<Conditions NotBefore="{now - 60}" NotOnOrAfter="{now + ttl_seconds}">'
+-        f"<AudienceRestriction><Audience>{SP_AUDIENCE}</Audience></AudienceRestriction>"
++        f'<Conditions NotBefore="{now + not_before_offset}" NotOnOrAfter="{now + not_on_or_after_offset}">'
++        f"<AudienceRestriction><Audience>{audience}</Audience></AudienceRestriction>"
+         "</Conditions>"
+         f"<Subject><NameID>{name_id}</NameID></Subject>"
+         "</Assertion>"
+@@ -47,6 +52,22 @@
+     )
+ 
+ 
++def escape_rfc4515(value: str) -> str:
++    """Escapa metacaracteres RFC 4515 preservando un único nodo literal en el AST LDAP."""
++    return (
++        value.replace("\\", r"\5c")
++        .replace("*", r"\2a")
++        .replace("(", r"\28")
++        .replace(")", r"\29")
++        .replace("\x00", r"\00")
++    )
++
++
++def build_ldap_user_filter(query: str) -> str:
++    safe_q = escape_rfc4515(query)
++    return f"(&(role=user)(|(uid={safe_q})(cn={safe_q})))"
++
++
+ def _decode_rfc4515_pattern(raw_val: str) -> re.Pattern[str]:
+     parts: list[str] = []
+     i = 0
+@@ -110,7 +131,63 @@
+     return bool(_decode_rfc4515_pattern(raw_val).match(entry[attr]))
+ 
+ 
+-class SamlLdapHandler(BaseHTTPRequestHandler):
++def verify_saml_response(saml_xml: str, now: int | None = None) -> tuple[int, dict]:
++    if "<!DOCTYPE" in saml_xml.upper() or "<!ENTITY" in saml_xml.upper():
++        return 400, {"error": "dtd_not_allowed"}
++    try:
++        root = ET.fromstring(saml_xml)
++    except ET.ParseError:
++        return 400, {"error": "invalid_xml"}
++
++    if root.tag != "Response":
++        return 400, {"error": "invalid_saml_root"}
++
++    assertions = list(root.iter("Assertion"))
++    signatures = list(root.iter("Signature"))
++    if len(assertions) != 1 or len(signatures) != 1:
++        return 400, {"error": "ambiguous_saml_structure"}
++
++    assertion = assertions[0]
++    sig = signatures[0]
++    # Asegura que el Assertion sea hijo directo de Response y coincida con el Signature referenciado
++    if assertion not in list(root) or sig not in list(root):
++        return 400, {"error": "invalid_assertion_placement"}
++
++    ref_id = sig.attrib.get("ref", "")
++    if not ref_id or assertion.attrib.get("ID") != ref_id:
++        return 403, {"error": "signature_reference_mismatch"}
++
++    expected_hmac = sign_assertion(ET.tostring(assertion, encoding="unicode"))
++    if not hmac.compare_digest(expected_hmac, sig.attrib.get("hmac", "")):
++        return 403, {"error": "invalid_signature"}
++
++    audience = (assertion.findtext("./Conditions/AudienceRestriction/Audience") or "").strip()
++    if audience != SP_AUDIENCE:
++        return 403, {"error": "invalid_audience"}
++
++    cond = assertion.find("./Conditions")
++    if cond is None:
++        return 403, {"error": "missing_conditions"}
++    try:
++        not_before = int(cond.attrib["NotBefore"])
++        not_on_or_after = int(cond.attrib["NotOnOrAfter"])
++    except (KeyError, ValueError):
++        return 403, {"error": "invalid_validity_window"}
++
++    ts = int(time.time()) if now is None else now
++    if not (not_before <= ts < not_on_or_after):
++        return 403, {"error": "assertion_expired_or_not_yet_valid"}
++
++    # Extrae NameID exclusivamente desde el nodo Assertion verificado
++    name_id = (assertion.findtext("./Subject/NameID") or "").strip()
++    if not name_id:
++        return 400, {"error": "missing_name_id"}
++
++    role = "privileged" if name_id in PRIVILEGED_SAML_SUBJECTS else "user"
++    return 200, {"authenticated_as": name_id, "signed_ref": ref_id, "role": role, "status": "saml-verified"}
++
++
++class PatchedSamlLdapHandler(BaseHTTPRequestHandler):
+     def log_message(self, format: str, *args) -> None:  # noqa: A002
+         return
+ 
+@@ -125,7 +202,7 @@
+     def do_GET(self) -> None:  # noqa: N802
+         parsed = urllib.parse.urlsplit(self.path)
+         if parsed.path == "/health":
+-            self._json(200, {"status": "ok", "iam_mode": "xsw-and-unescaped-ldap"})
++            self._json(200, {"status": "ok", "iam_mode": "strict-saml-and-rfc4515"})
+             return
+ 
+         if parsed.path == "/":
+@@ -146,13 +223,8 @@
+         if parsed.path == "/api/v1/directory/search":
+             qs = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+             q = qs.get("q", [""])[0]
+-            # Defecto LDAP Injection: interpolación directa sin escape RFC 4515
+-            ldap_filter = f"(|(uid={q})(cn={q}))"
+-            try:
+-                matches = [dict(item) for item in DIRECTORY if eval_ldap_filter(ldap_filter, item)]
+-            except ValueError as exc:
+-                self._json(400, {"error": str(exc), "filter": ldap_filter})
+-                return
++            ldap_filter = build_ldap_user_filter(q)
++            matches = [dict(item) for item in DIRECTORY if eval_ldap_filter(ldap_filter, item)]
+             self._json(200, {"filter": ldap_filter, "count": len(matches), "entries": matches})
+             return
+ 
+@@ -174,50 +246,12 @@
+         else:
+             saml_xml = raw
+ 
+-        if "<!DOCTYPE" in saml_xml.upper() or "<!ENTITY" in saml_xml.upper():
+-            self._json(400, {"error": "dtd_not_allowed"})
+-            return
+-
+-        try:
+-            root = ET.fromstring(saml_xml)
+-        except ET.ParseError:
+-            self._json(400, {"error": "invalid_xml"})
+-            return
+-
+-        sig = root.find(".//Signature")
+-        if sig is None:
+-            self._json(403, {"error": "missing_signature"})
+-            return
+-        ref_id = sig.attrib.get("ref", "")
+-        sig_hmac = sig.attrib.get("hmac", "")
+-
+-        signed_assertion = next((a for a in root.iter("Assertion") if a.attrib.get("ID") == ref_id), None)
+-        if signed_assertion is None:
+-            self._json(403, {"error": "referenced_assertion_not_found"})
+-            return
+-
+-        expected = sign_assertion(ET.tostring(signed_assertion, encoding="unicode"))
+-        if not hmac.compare_digest(expected, sig_hmac):
+-            self._json(403, {"error": "invalid_signature"})
+-            return
+-
+-        # Defecto XSW: busca NameID globalmente en el documento en vez de usar signed_assertion
+-        name_id = (root.findtext(".//NameID") or "").strip()
+-        if not name_id:
+-            self._json(400, {"error": "missing_name_id"})
+-            return
+-
+-        resp = {"authenticated_as": name_id, "signed_ref": ref_id}
+-        if name_id in PRIVILEGED_SAML_SUBJECTS:
+-            resp["role"] = "privileged"
+-            resp["flag"] = FLAG
+-        else:
+-            resp["role"] = "user"
+-        self._json(200, resp)
++        status, payload = verify_saml_response(saml_xml)
++        self._json(status, payload)
+ 
+ 
+ def main() -> None:
+-    ThreadingHTTPServer(("0.0.0.0", 8000), SamlLdapHandler).serve_forever()
++    ThreadingHTTPServer(("0.0.0.0", 8000), PatchedSamlLdapHandler).serve_forever()
+ 
+ 
+ if __name__ == "__main__":

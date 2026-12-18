@@ -1,0 +1,43 @@
+{
+  "id": "lab-55-formal-anonymization",
+  "number": "55",
+  "slug": "formal-anonymization",
+  "title": "Anonimización Formal",
+  "book": 2,
+  "chapter": "XI",
+  "chapter_name": "Ingeniería de Privacidad (Waqaychay)",
+  "module": "Anonimización Formal",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": [
+    "Python 3.12",
+    "k-Anonymity",
+    "l-Diversity",
+    "Statistical Suppression"
+  ],
+  "default_flag": "PQ{pq_demo_55_formal_anonymization}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Atributo sensible del registro único (singleton k=1) expuesto en GET /api/v1/dataset/export.",
+  "briefing": {
+    "client": "Kuntur OpenStats",
+    "sector": "Publicación de microdatos estadísticos abiertos",
+    "context": "El portal exporta microdatos tabulares sin eliminar ni generalizar cuasi-identificadores exactos (zip_code, exact_age, role), permitiendo aislar registros únicos (k = 1) y vincular su atributo sensible.",
+    "objective": "Inspecciona GET /api/v1/dataset/export para identificar clases de equivalencia con tamaño k < 3 o diversidad l < 2 y validar la invariante formal tras aplicar generalización y supresión.",
+    "credentials": "Ninguna (endpoint público de exportación estadística).",
+    "scope": [
+      {
+        "label": "Kuntur OpenStats API",
+        "scheme": "http",
+        "port": 8055,
+        "path": "/",
+        "notes": "Soporta GET /health, GET / y GET /api/v1/dataset/export"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET /api/v1/dataset/export y agrupa los registros por la tupla (zip_code, exact_age, role).",
+    "Observa que un registro único (k = 1) queda completamente singularizado aunque no incluya nombres propios.",
+    "Verifica en el parche que los datos exportados usen age_band y zip_prefix, supriman clases con k < 3 o l < 2 y validen ambas invariantes antes de responder."
+  ],
+  "remediation_summary": "Aplicar generalización por rangos sobre cuasi-identificadores (age_band, zip_prefix), suprimir estadísticamente toda clase de equivalencia con k < 3 o l < 2 en el atributo sensible y validar la invariante formal antes de exportar."
+}

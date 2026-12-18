@@ -1,0 +1,282 @@
+--- src/app.py	2026-12-17 22:32:18.724532269 -0500
++++ patch/app.py	2026-12-17 22:32:19.724566361 -0500
+@@ -1,46 +1,73 @@
+-"""Wari ChunkPool — escenario base con lista libre sin control de estado ante liberaciones repetidas."""
++"""Wari ChunkPool endurecido — máquina de estados ALLOCATED/QUARANTINED/FREED con threading.Lock."""
+ 
++from collections import deque
+ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ import json
+-import os
+ import threading
+ from urllib.parse import parse_qs, urlparse
+ 
+-FLAG = os.environ.get("PUKARA_FLAG", "PQ{pq_demo_64_double_free_prevention}")
++STATE_ALLOCATED = "ALLOCATED"
++STATE_QUARANTINED = "QUARANTINED"
++STATE_FREED = "FREED"
++VALID_STATES = {STATE_ALLOCATED, STATE_QUARANTINED, STATE_FREED}
++
+ POOL_SIZE = 6
++QUARANTINE_DEPTH = 1
++MAX_FIELD_LEN = 64
+ 
+ POOL_LOCK = threading.Lock()
+ CHUNKS: dict[str, dict] = {
+     f"chunk-{idx}": {
+         "chunk_id": f"chunk-{idx}",
+-        "owners": [],
+-        "reserved_canary": {"supervisor_key": FLAG},
++        "state": STATE_FREED,
++        "alloc_id": None,
++        "owner": None,
++        "purpose": None,
+     }
+     for idx in range(POOL_SIZE)
+ }
+-FREELIST: list[str] = [f"chunk-{idx}" for idx in reversed(range(POOL_SIZE))]
++FREELIST: deque[str] = deque(f"chunk-{idx}" for idx in range(POOL_SIZE))
++QUARANTINE: deque[str] = deque()
+ ALLOC_SEQ = 0
+-ALLOCATIONS: dict[str, dict] = {}
+ 
+ 
+-def _inspect_chunk_unsafe(chunk_id: str) -> dict | None:
+-    chunk = CHUNKS.get(chunk_id)
+-    if chunk is None:
+-        return None
+-    owners = list(chunk["owners"])
+-    freelist_refs = FREELIST.count(chunk_id)
+-    aliased = len(owners) > 1 or freelist_refs > 1
++def _drain_quarantine_one() -> None:
++    """Transiciona el bloque más antiguo en cuarentena hacia FREED e ingresa a FREELIST sin duplicados."""
++    chunk_id = QUARANTINE.popleft()
++    chunk = CHUNKS[chunk_id]
++    if chunk["state"] != STATE_QUARANTINED:
++        raise RuntimeError("quarantine_state_invariant_violation")
++    if chunk_id in FREELIST:
++        raise RuntimeError("freelist_alias_invariant_violation")
++    chunk["state"] = STATE_FREED
++    FREELIST.append(chunk_id)
++
++
++def _inspect_chunk_safe(chunk_id: str) -> dict:
++    chunk = CHUNKS[chunk_id]
+     return {
+         "chunk_id": chunk_id,
+-        "owners": owners,
+-        "freelist_refs": freelist_refs,
+-        "aliased": aliased,
+-        # Defecto: cuando el bloque entra en estado aliasado, el encabezado reservado se filtra
+-        "reserved_metadata": dict(chunk["reserved_canary"]) if aliased else "<redacted>",
++        "state": chunk["state"],
++        "alloc_id": chunk["alloc_id"],
++        "owner": chunk["owner"],
++        "aliased": False,
++        "in_freelist": chunk_id in FREELIST,
+     }
+ 
+ 
+-class ChunkPoolHandler(BaseHTTPRequestHandler):
++def _pool_invariants_summary() -> dict:
++    freelist_items = list(FREELIST)
++    quarantine_items = list(QUARANTINE)
++    return {
++        "freelist_depth": len(freelist_items),
++        "freelist_unique": len(freelist_items) == len(set(freelist_items)),
++        "quarantine_depth": len(quarantine_items),
++        "aliased": False,
++        "chunks": [_inspect_chunk_safe(cid) for cid in sorted(CHUNKS)],
++    }
++
++
++class PatchedChunkPoolHandler(BaseHTTPRequestHandler):
+     def log_message(self, format: str, *args) -> None:  # noqa: A002
+         return
+ 
+@@ -69,7 +96,7 @@
+                 {
+                     "status": "ok",
+                     "service": "wari-chunkpool",
+-                    "pool_mode": "unchecked-freelist",
++                    "pool_mode": "state-machine-quarantine-guard",
+                 },
+             )
+             return
+@@ -85,6 +112,7 @@
+                         "/api/v1/pool/inspect",
+                     ],
+                     "pool_size": POOL_SIZE,
++                    "states": sorted(VALID_STATES),
+                 },
+             )
+             return
+@@ -93,19 +121,12 @@
+             chunk_id = qs.get("chunk_id", [None])[0]
+             with POOL_LOCK:
+                 if chunk_id is not None:
+-                    info = _inspect_chunk_unsafe(chunk_id)
+-                    if info is None:
++                    if chunk_id not in CHUNKS:
+                         self._json(404, {"error": "unknown_chunk"})
+                         return
+-                    self._json(200, info)
++                    self._json(200, _inspect_chunk_safe(chunk_id))
+                     return
+-                self._json(
+-                    200,
+-                    {
+-                        "freelist_depth": len(FREELIST),
+-                        "chunks": [_inspect_chunk_unsafe(cid) for cid in sorted(CHUNKS)],
+-                    },
+-                )
++                self._json(200, _pool_invariants_summary())
+             return
+         self._json(404, {"error": "not_found"})
+ 
+@@ -117,29 +138,42 @@
+             if body is None:
+                 self._json(400, {"error": "invalid_json"})
+                 return
+-            owner = str(body.get("owner", "worker")).strip() or "worker"
+-            purpose = str(body.get("purpose", "buffer")).strip() or "buffer"
++            owner = body.get("owner", "worker")
++            purpose = body.get("purpose", "buffer")
++            if not isinstance(owner, str) or not owner.strip() or len(owner.strip()) > MAX_FIELD_LEN:
++                self._json(400, {"error": "invalid_owner"})
++                return
++            if not isinstance(purpose, str) or not purpose.strip() or len(purpose.strip()) > MAX_FIELD_LEN:
++                self._json(400, {"error": "invalid_purpose"})
++                return
++            clean_owner = owner.strip()
++            clean_purpose = purpose.strip()
++
+             with POOL_LOCK:
++                if not FREELIST and QUARANTINE:
++                    _drain_quarantine_one()
+                 if not FREELIST:
+-                    self._json(503, {"error": "freelist_empty"})
++                    self._json(503, {"error": "pool_exhausted"})
++                    return
++                chunk_id = FREELIST.popleft()
++                chunk = CHUNKS[chunk_id]
++                if chunk["state"] != STATE_FREED or chunk_id in FREELIST or chunk_id in QUARANTINE:
++                    self._json(409, {"error": "pool_state_conflict"})
+                     return
+-                chunk_id = FREELIST.pop()
+                 ALLOC_SEQ += 1
+                 alloc_id = f"alloc-{ALLOC_SEQ}"
+-                CHUNKS[chunk_id]["owners"].append(alloc_id)
+-                ALLOCATIONS[alloc_id] = {
+-                    "alloc_id": alloc_id,
+-                    "chunk_id": chunk_id,
+-                    "owner": owner,
+-                    "purpose": purpose,
+-                }
++                chunk["state"] = STATE_ALLOCATED
++                chunk["alloc_id"] = alloc_id
++                chunk["owner"] = clean_owner
++                chunk["purpose"] = clean_purpose
+             self._json(
+                 201,
+                 {
+                     "alloc_id": alloc_id,
+                     "chunk_id": chunk_id,
+-                    "owner": owner,
+-                    "purpose": purpose,
++                    "state": STATE_ALLOCATED,
++                    "owner": clean_owner,
++                    "purpose": clean_purpose,
+                 },
+             )
+             return
+@@ -151,21 +185,41 @@
+                 return
+             chunk_id = body.get("chunk_id")
+             alloc_id = body.get("alloc_id")
++            if not isinstance(chunk_id, str) or chunk_id not in CHUNKS:
++                self._json(404, {"error": "unknown_chunk"})
++                return
++            if alloc_id is not None and not isinstance(alloc_id, str):
++                self._json(400, {"error": "invalid_alloc_id"})
++                return
++
+             with POOL_LOCK:
+-                if chunk_id is None and isinstance(alloc_id, str) and alloc_id in ALLOCATIONS:
+-                    chunk_id = ALLOCATIONS[alloc_id]["chunk_id"]
+-                if not isinstance(chunk_id, str) or chunk_id not in CHUNKS:
+-                    self._json(404, {"error": "unknown_chunk"})
+-                    return
+-                owners = CHUNKS[chunk_id]["owners"]
+-                if isinstance(alloc_id, str) and alloc_id in owners:
+-                    owners.remove(alloc_id)
+-                elif owners:
+-                    owners.pop(0)
+-                # Defecto: inserta incondicionalmente en la lista libre sin validar estado previo
+-                FREELIST.append(chunk_id)
+-                depth = len(FREELIST)
+-            self._json(200, {"freed": True, "chunk_id": chunk_id, "freelist_depth": depth})
++                chunk = CHUNKS[chunk_id]
++                if chunk["state"] != STATE_ALLOCATED:
++                    self._json(
++                        409,
++                        {
++                            "error": "double_free_or_unallocated_chunk",
++                            "chunk_id": chunk_id,
++                            "state": chunk["state"],
++                        },
++                    )
++                    return
++                if alloc_id is not None and alloc_id != chunk["alloc_id"]:
++                    self._json(409, {"error": "alloc_id_mismatch", "chunk_id": chunk_id})
++                    return
++                if chunk_id in FREELIST or chunk_id in QUARANTINE:
++                    self._json(409, {"error": "pool_state_conflict"})
++                    return
++
++                chunk["alloc_id"] = None
++                chunk["owner"] = None
++                chunk["purpose"] = None
++                chunk["state"] = STATE_QUARANTINED
++                QUARANTINE.append(chunk_id)
++                while len(QUARANTINE) > QUARANTINE_DEPTH:
++                    _drain_quarantine_one()
++                current_state = chunk["state"]
++            self._json(200, {"freed": True, "chunk_id": chunk_id, "state": current_state})
+             return
+ 
+         if parsed.path == "/api/v1/pool/inspect":
+@@ -174,30 +228,21 @@
+                 self._json(400, {"error": "invalid_json"})
+                 return
+             chunk_id = body.get("chunk_id")
+-            alloc_id = body.get("alloc_id")
+             with POOL_LOCK:
+-                if chunk_id is None and isinstance(alloc_id, str) and alloc_id in ALLOCATIONS:
+-                    chunk_id = ALLOCATIONS[alloc_id]["chunk_id"]
+                 if chunk_id is not None:
+                     if not isinstance(chunk_id, str) or chunk_id not in CHUNKS:
+                         self._json(404, {"error": "unknown_chunk"})
+                         return
+-                    self._json(200, _inspect_chunk_unsafe(chunk_id))
++                    self._json(200, _inspect_chunk_safe(chunk_id))
+                     return
+-                self._json(
+-                    200,
+-                    {
+-                        "freelist_depth": len(FREELIST),
+-                        "chunks": [_inspect_chunk_unsafe(cid) for cid in sorted(CHUNKS)],
+-                    },
+-                )
++                self._json(200, _pool_invariants_summary())
+             return
+ 
+         self._json(404, {"error": "not_found"})
+ 
+ 
+ def main() -> None:
+-    ThreadingHTTPServer(("0.0.0.0", 8000), ChunkPoolHandler).serve_forever()
++    ThreadingHTTPServer(("0.0.0.0", 8000), PatchedChunkPoolHandler).serve_forever()
+ 
+ 
+ if __name__ == "__main__":

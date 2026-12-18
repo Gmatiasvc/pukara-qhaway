@@ -1,0 +1,26 @@
+--- a/src/app.py
++++ b/patch/app.py
+@@ -16,9 +16,13 @@
+-def non_constant_compare(candidate: str, expected: str) -> tuple[bool, int]:
+-    ...
++def derive_scrypt(password: str, salt: bytes) -> str:
++    dk = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=16384, r=8, p=1, dklen=32)
++    return ...
+@@ -62,13 +66,14 @@
+             if stored is None:
+-                self._json(401, {"error": "user_not_found"})
++                verify_scrypt(pwd, DUMMY_HASH)
++                self._json(401, {"error": "authentication_failed"})
+                 return
+             if not verify_scrypt(pwd, stored):
+-                self._json(401, {"error": "bad_password"})
++                self._json(401, {"error": "authentication_failed"})
+                 return
+         if self.path == "/api/v1/vault/recovery":
+-            ok, matched = non_constant_compare(code, RECOVERY_CODE)
+-            if not ok:
+-                self._json(401, {"error": "invalid_recovery_code"}, {"X-Prefix-Matched": str(matched)})
++            cand_digest = hmac.new(HMAC_KEY, code.encode("utf-8"), hashlib.sha256).digest()
++            if not (hmac.compare_digest(user.encode("utf-8"), b"vault_admin") and hmac.compare_digest(cand_digest, RECOVERY_DIGEST)):
++                self._json(401, {"error": "recovery_denied"})
+                 return

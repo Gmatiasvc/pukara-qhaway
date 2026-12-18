@@ -1,0 +1,38 @@
+{
+  "id": "lab-52-mobile-certificate-pinning",
+  "number": "52",
+  "slug": "mobile-certificate-pinning",
+  "title": "Fijación de Certificados en Transporte Móvil",
+  "book": 2,
+  "chapter": "X",
+  "chapter_name": "Seguridad en Plataformas Móviles (Apaychay)",
+  "module": "Fijación de Certificados en Transporte Móvil",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": ["Python 3.12", "TLS SPKI Pinning", "Constant-Time Digest Comparison"],
+  "default_flag": "PQ{pq_demo_52_mobile_certificate_pinning}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Respuesta de POST /api/v1/tls/pin-verify cuando el cliente acepta una cadena válida en el almacén del dispositivo cuya huella spki_sha256 difiere de los pins corporativos.",
+  "briefing": {
+    "client": "Pukara PinGuard",
+    "sector": "Transporte móvil de alta sensibilidad y banca digital",
+    "context": "El cliente móvil valida únicamente que la cadena presentada derive de una autoridad presente en el almacén del sistema o del usuario, omitiendo la comprobación criptográfica de la huella SPKI fijada.",
+    "objective": "Audita POST /api/v1/tls/pin-verify para comprobar si el servicio exige coincidencia exacta en tiempo constante contra los pins SPKI primario o de respaldo antes de liberar credenciales de sesión.",
+    "credentials": "Ninguna (simulador local Pukara PinGuard).",
+    "scope": [
+      {
+        "label": "Simulador Pukara PinGuard",
+        "scheme": "http",
+        "port": 8052,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health, GET /api/v1/tls/pins y POST /api/v1/tls/pin-verify"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / y GET /api/v1/tls/pins para inspeccionar el host objetivo, los pins SPKI configurados y la política de almacén de confianza.",
+    "Evalúa la respuesta de POST /api/v1/tls/pin-verify cuando la cadena enviada incluye un ancla aceptada por el dispositivo con {\"chain\": [\"<conceptual_placeholder>\"]} y un spki_sha256 distinto al corporativo.",
+    "Verifica en el parche que solo se libere la sesión (200) si spki_sha256 coincide mediante hmac.compare_digest con PRIMARY_SPKI_PIN o BACKUP_SPKI_PIN sobre una cadena de confianza del sistema, devolviendo 403 ante cualquier discrepancia."
+  ],
+  "remediation_summary": "Fijar exclusivamente las huellas SHA-256 de SubjectPublicKeyInfo ({PRIMARY_SPKI_PIN, BACKUP_SPKI_PIN}) comparadas mediante hmac.compare_digest, exigir anclas de confianza del sistema (excluyendo almacenes de usuario) y abortar el enlace con 403 ante cualquier fallo de pin."
+}

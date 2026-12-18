@@ -1,0 +1,16 @@
+--- a/src/app.py
++++ b/patch/app.py
+@@ -11,3 +11,7 @@
+-SECRET_PREFIX = b"pq_demo_rumi_16b"
+-def sign_insecure(data: bytes) -> str:
+-    return hashlib.sha256(SECRET_PREFIX + data).hexdigest()
++def sign_hmac(data: bytes) -> str:
++    return hmac.new(SECRET_KEY, data, hashlib.sha256).hexdigest()
++
++def verify_hmac(data: bytes, sig: str) -> bool:
++    return hmac.compare_digest(sign_hmac(data), sig.lower())
+@@ -49,4 +48,4 @@
+-            if sign_insecure(raw_data) != sig:
+-                self._json(403, {"error": "invalid_signature"})
++            if not verify_hmac(raw_data, sig):
++                self._json(403, {"error": "invalid_hmac"})

@@ -1,0 +1,42 @@
+{
+  "id": "lab-79-link-layer-8021x",
+  "number": "79",
+  "slug": "link-layer-8021x",
+  "title": "Control de Acceso en Capa de Enlace",
+  "book": 3,
+  "chapter": "XVI",
+  "chapter_name": "Protocolos de Red Perimetrales (T'inkiy)",
+  "module": "Control de Acceso en Capa de Enlace",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 25,
+  "stack": [
+    "Python 3.12",
+    "IEEE 802.1X",
+    "EAP-TLS & Dynamic VLAN Assignment"
+  ],
+  "default_flag": "PQ{pq_demo_79_link_layer_8021x}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Credenciales de gestión de VLAN expuestas en POST /api/v1/nac/port-auth cuando el conmutador autoriza la VLAN de producción mediante MAB solo por dirección MAC.",
+  "briefing": {
+    "client": "Qollqa SwitchNAC",
+    "sector": "Controlador de acceso a puertos Ethernet en capa de enlace",
+    "context": "El conmutador asigna acceso directo a la VLAN de producción validando únicamente la dirección MAC en una tabla plana (MAC Authentication Bypass) sin requerir certificado EAP-TLS.",
+    "objective": "Audita POST /api/v1/nac/port-auth para comprobar si la versión endurecida impone autenticación IEEE 802.1X EAP-TLS con firma de CA válida y estado activo del dispositivo antes de asignar dinámicamente la VLAN.",
+    "credentials": "Ninguna en el escenario base; la política 802.1X exige certificado de dispositivo firmado por la CA interna.",
+    "scope": [
+      {
+        "label": "Qollqa SwitchNAC API",
+        "scheme": "http",
+        "port": 8079,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health y POST /api/v1/nac/port-auth"
+      }
+    ]
+  },
+  "hints": [
+    "Consulta GET / para revisar los puertos habilitados del switch y las direcciones registradas en la tabla base.",
+    "Evalúa POST /api/v1/nac/port-auth con {\"port_id\": \"<conceptual_placeholder>\", \"mac_address\": \"<conceptual_placeholder>\"} omitiendo eap_tls_cert para observar la autorización por MAB.",
+    "Comprueba en el parche el rechazo 403 ante solicitudes solo por MAC, certificados con firma inválida o expirada y dispositivos inactivos antes de asignar la VLAN dinámica."
+  ],
+  "remediation_summary": "Deshabilitar el respaldo MAB hacia VLANs de producción, exigir autenticación IEEE 802.1X EAP-TLS verificando firma HMAC/CA del certificado, vinculación MAC, vigencia temporal y estado activo del dispositivo para asignar dinámicamente la VLAN."
+}

@@ -1,0 +1,7 @@
+; infra/dns/zones/db.pukara.local (zona con CNAME huérfano)
+$TTL 300
+@   IN SOA ns1.pukara.local. hostmaster.pukara.local. (2026121701 3600 600 86400 300)
+    IN NS  ns1.pukara.local.
+ns1 IN A   127.0.0.10
+ops-config IN A 127.0.0.11
+legacy-docs.pukara.local. 300 IN CNAME retired-bucket.cloud-provider.example.

@@ -1,0 +1,17 @@
+services:
+  app:
+    build:
+      context: ./src
+    container_name: pq-lab-57-app
+    environment:
+      - PUKARA_FLAG=${PUKARA_FLAG:-PQ{pq_demo_57_training_dataset_integrity}}
+    ports:
+      - "${LAB_BIND_IP:-127.0.0.1}:8057:8000"
+    networks:
+      - pq-net-57
+    restart: unless-stopped
+
+networks:
+  pq-net-57:
+    name: pq-net-57
+    driver: bridge

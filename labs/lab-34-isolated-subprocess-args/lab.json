@@ -1,0 +1,38 @@
+{
+  "id": "lab-34-isolated-subprocess-args",
+  "number": "34",
+  "slug": "isolated-subprocess-args",
+  "title": "Ejecución Aislada de Subprocesos",
+  "book": 2,
+  "chapter": "VII",
+  "chapter_name": "Fronteras de Ejecución en Servidor (Yaykuy)",
+  "module": "Ejecución Aislada de Subprocesos",
+  "difficulty": "Intermedio",
+  "estimated_minutes": 20,
+  "stack": ["Python 3.12", "Structured Argv", "Host Allowlist"],
+  "default_flag": "PQ{pq_demo_34_isolated_subprocess_args}",
+  "flag_format": "PQ{...}",
+  "flag_location": "Salida de POST /api/v1/diag/run cuando la cadena command invoca un comando interno de diagnóstico tras un separador de segmentación.",
+  "briefing": {
+    "client": "Puka NetCheck",
+    "sector": "Plataforma interna de diagnóstico y conectividad de red",
+    "context": "El despachador en memoria acepta una cadena libre command y la segmenta por separadores (;, &, |) sin imponer estructura de arreglo ni restringir los comandos internos disponibles.",
+    "objective": "Audita POST /api/v1/diag/run para verificar si la ejecución restringe los parámetros a un vector argv estructurado y una lista blanca de herramientas.",
+    "credentials": "Ninguna (endpoint público de diagnóstico de red).",
+    "scope": [
+      {
+        "label": "Servicio de Diagnóstico Puka NetCheck",
+        "scheme": "http",
+        "port": 8034,
+        "path": "/",
+        "notes": "Soporta GET /, GET /health y POST /api/v1/diag/run"
+      }
+    ]
+  },
+  "hints": [
+    "Inspecciona GET / y GET /health para conocer el contrato nominal y las herramientas públicas anunciadas.",
+    "Evalúa el comportamiento de POST /api/v1/diag/run cuando la petición envía {\"command\": \"<conceptual_placeholder>\"} con separadores de segmentación.",
+    "Comprueba en el parche que solo se acepte argv: [tool, host] como arreglo de 2 cadenas con tool en la lista blanca y host validado por expresión regular."
+  ],
+  "remediation_summary": "Sustituir la cadena libre segmentada por separadores por un arreglo estructurado argv: [tool, host] de exactamente dos cadenas, restringiendo tool a {\"ping-check\", \"dns-check\"} y validando host contra ^[a-zA-Z0-9.-]{1,64}$."
+}
